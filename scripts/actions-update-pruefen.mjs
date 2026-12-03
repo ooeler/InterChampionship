@@ -8,7 +8,8 @@
 //   3. Jeder Besitzer steht auf der Liste ERLAUBTE_BESITZER.
 //   4. Jeder neue SHA ist genau der Commit, auf den der Tag im Kommentar im Original-Repository zeigt
 //      (annotierte Tags werden aufgelöst). Dependabot lässt einen Kommentar wie `# v3` stehen und setzt den SHA,
-//      auf den der Tag v3 gerade zeigt; wurde der Tag inzwischen weitergeschoben, passt der SHA nicht → bleibt offen.
+//      auf den der Tag v3 gerade zeigt. Wurde der Tag inzwischen weitergeschoben, genügt ein genauer Release-Tag
+//      derselben Linie (v3.x.y), der auf diesen SHA zeigt; sonst bleibt der PR offen.
 //   5. Ändert der PR die Backup-Probe (vollsicherung-probe.yml), muss deren Lauf für diesen Commit grün sein (es wird gewartet).
 //   6. Tag und Commit sind mindestens MINDESTALTER_TAGE alt (zusätzlich zum cooldown in .github/dependabot.yml).
 // Sind alle Regeln erfüllt, aber der PR liegt hinter main, lautet das Ergebnis "hinter-main" (siehe SECURITY.md).
@@ -16,6 +17,8 @@
 
 export const ERLAUBTE_BESITZER = ["actions", "github", "supabase", "dependabot"];
 export const MINDESTALTER_TAGE = 7;
+// So viele der neuesten genauen Release-Tags werden höchstens durchsucht, wenn ein beweglicher Tag weitergeschoben wurde
+export const GENAUE_TAGS_MAX = 30;
 export const PROBE = ".github/workflows/vollsicherung-probe.yml";
 const DEPENDABOT = "dependabot[bot]";
 const SHA = /^[0-9a-f]{40}$/;
@@ -102,26 +105,39 @@ export async function pruefe({ env, api, jetzt = Date.now(), warte = (ms) => new
       if (geprueft.has(schluessel)) continue;
       geprueft.add(schluessel);
       const ur = `repos/${a.besitzer}/${a.repo}`;
+      // Tag (annotiert oder leicht) auf seinen Commit auflösen; das Datum eines annotierten Tags zählt für Regel 6 mit
+      const aufloesen = async (tag, ref) => {
+        if (ref.object?.type === "commit") return { commit: ref.object.sha, daten: [] };
+        if (ref.object?.type === "tag") {
+          const t = await api(`${ur}/git/tags/${ref.object.sha}`);
+          if (t.object?.type !== "commit") nein(4, `${a.aktion}: Tag ${tag} zeigt nicht direkt auf einen Commit`);
+          return { commit: t.object.sha, daten: [t.tagger?.date] };
+        }
+        nein(4, `${a.aktion}: Tag ${tag} hat einen unbekannten Typ`);
+      };
       const ref = await api(`${ur}/git/ref/tags/${a.tag}`).catch((e) => nein(4, `${a.aktion}: Tag ${a.tag} nicht gefunden (${e.message})`));
       if (ref?.ref !== `refs/tags/${a.tag}`) nein(4, `${a.aktion}: Tag ${a.tag} nicht eindeutig gefunden`);
-      const daten = [];
-      let commit;
-      if (ref.object?.type === "commit") commit = ref.object.sha;
-      else if (ref.object?.type === "tag") {
-        // annotierter Tag: auf den Commit auflösen, auf den das Tag-Objekt zeigt
-        const t = await api(`${ur}/git/tags/${ref.object.sha}`);
-        if (t.object?.type !== "commit") nein(4, `${a.aktion}: Tag ${a.tag} zeigt nicht direkt auf einen Commit`);
-        commit = t.object.sha;
-        daten.push(t.tagger?.date);
-      } else nein(4, `${a.aktion}: Tag ${a.tag} hat einen unbekannten Typ`);
+      let { commit, daten } = await aufloesen(a.tag, ref), tag = a.tag;
+      // Bewegliche Tags wie v4 oder v4.39 werden nach dem Dependabot-PR oft weitergeschoben. Dann zählt der SHA, wenn ein
+      // genauer Release-Tag derselben Linie (v4.x.y) im Original-Repository auf ihn zeigt; Alter und Datum gelten von diesem Tag.
+      if (commit !== a.sha && /^v\d+(\.\d+)?$/.test(a.tag)) {
+        const kandidaten = (await api(`${ur}/git/matching-refs/tags/${a.tag}.`).catch(() => []))
+          .filter((r) => /^refs\/tags\/v\d+\.\d+\.\d+$/.test(r?.ref || "") && r.ref.startsWith(`refs/tags/${a.tag}.`))
+          .sort((x, y) => y.ref.localeCompare(x.ref, "en", { numeric: true }))
+          .slice(0, GENAUE_TAGS_MAX);
+        for (const r of kandidaten) {
+          const g = await aufloesen(r.ref.slice(10), r);
+          if (g.commit === a.sha) { ({ commit, daten } = g); tag = r.ref.slice(10); break; }
+        }
+      }
       if (commit !== a.sha) nein(4, `${a.aktion}: SHA ${a.sha.slice(0, 7)} ist nicht der Commit von ${a.tag} (${String(commit).slice(0, 7)})`);
       const c = await api(`${ur}/git/commits/${commit}`);
       if (c.sha !== commit) nein(4, `${a.aktion}: Commit ${commit.slice(0, 7)} nicht gefunden`);
       daten.push(c.committer?.date);
       for (const d of daten) {
         const t = Date.parse(d);
-        if (!Number.isFinite(t)) nein(6, `${a.aktion}: Datum von ${a.tag} unbekannt`);
-        if (t > grenze) nein(6, `${a.aktion}: ${a.tag} ist jünger als ${MINDESTALTER_TAGE} Tage (${d})`);
+        if (!Number.isFinite(t)) nein(6, `${a.aktion}: Datum von ${tag} unbekannt`);
+        if (t > grenze) nein(6, `${a.aktion}: ${tag} ist jünger als ${MINDESTALTER_TAGE} Tage (${d})`);
       }
     }
 
