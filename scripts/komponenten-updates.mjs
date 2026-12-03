@@ -30,6 +30,18 @@ import path from "node:path";
 export const MINDESTALTER_TAGE = 7;
 export const BOT = "github-actions[bot]";
 export const BOT_MAIL = "41898283+github-actions[bot]@users.noreply.github.com";
+// Optional: GitHub App des Besitzers, mit deren Token der Workflow Branches pusht und PRs erstellt (dann startet der
+// pull_request-Lauf von auto-merge.yml ohne Freigabe). Ihr Bot-Login kommt nur aus der Repo-Variable KOMPONENTEN_APP_SLUG
+// (env APP_SLUG), nie aus dem PR. Ohne gültige Variable gilt allein github-actions[bot] – wie ohne App.
+export const APP_SLUG = /^[a-z0-9](?:[a-z0-9-]{0,32}[a-z0-9])?$/;
+export function appBot(slug) {
+  return typeof slug === "string" && APP_SLUG.test(slug) ? `${slug}[bot]` : null;
+}
+// Logins, die als Workflow gelten (Autor der PRs): github-actions[bot] und, falls konfiguriert, genau der Bot der App
+export function workflowLogins(slug) {
+  const a = appBot(slug);
+  return a ? [BOT, a] : [BOT];
+}
 export const VERSION = /^\d+\.\d+\.\d+$/;
 export const DIGEST = /^sha256:[0-9a-f]{64}$/;
 export const BRANCH = /^fix\/abhaengigkeiten-(major-)?\d{4}-\d{2}-\d{2}$/;
@@ -490,12 +502,12 @@ function walk(d) {
 const gleich = (a, b) => (a ?? "").replace(/\n$/, "") === (b ?? "").replace(/\n$/, "");
 
 // Offene Pull Requests des Workflows je Gruppe
-export async function offenePrs(api, repo) {
+export async function offenePrs(api, repo, logins = [BOT]) {
   const R = { standard: [], major: [] };
   for (let s = 1; s <= 10; s++) {
     const seite = await api(`repos/${repo}/pulls?state=open&per_page=100&page=${s}`);
     for (const p of seite) {
-      if (p.user?.login !== BOT || p.head?.repo?.full_name !== repo || !BRANCH.test(p.head?.ref || "") || p.base?.ref !== "main") continue;
+      if (!logins.includes(p.user?.login) || p.head?.repo?.full_name !== repo || !BRANCH.test(p.head?.ref || "") || p.base?.ref !== "main") continue;
       R[p.head.ref.includes("-major-") ? "major" : "standard"].push({ nummer: p.number, branch: p.head.ref, sha: p.head.sha });
     }
     if (seite.length < 100) break;
@@ -555,7 +567,9 @@ function isAncestor(git, a, b) {
 
 // ---------- Veröffentlichen: PR anlegen/aktualisieren, Prüfung beobachten ----------
 export const LABELS = { abhaengigkeiten: "0366d6", "manuell-pruefen": "d93f0b", sicherheit: "b60205" };
-export async function veroeffentlichen({ plan, ergebnis, api, repo, log = console.log, warten = 180_000, schlafen }) {
+// prApi: Zugang zum Erstellen, Ändern und Schliessen der PRs (Token der GitHub App, falls konfiguriert, sonst api mit dem
+// GITHUB_TOKEN). Labels, Kommentare, Hinweis-Issue und das Beobachten des Prüflaufs laufen immer über api.
+export async function veroeffentlichen({ plan, ergebnis, api, prApi = api, repo, log = console.log, warten = 180_000, schlafen }) {
   const aktionen = [];
   const label = async (nr, namen) => {
     for (const n of namen) {
@@ -568,7 +582,7 @@ export async function veroeffentlichen({ plan, ergebnis, api, repo, log = consol
     if (E.status === "leer") {
       if (G.pr) {
         await api(`repos/${repo}/issues/${G.pr}/comments`, { method: "POST", body: { body: "Keine Updates mehr nötig (main ist aktuell) – der Workflow schliesst diesen Pull Request." } });
-        await api(`repos/${repo}/pulls/${G.pr}`, { method: "PATCH", body: { state: "closed" } });
+        await prApi(`repos/${repo}/pulls/${G.pr}`, { method: "PATCH", body: { state: "closed" } });
         aktionen.push(`${g}: PR #${G.pr} geschlossen`);
       }
       continue;
@@ -580,10 +594,10 @@ export async function veroeffentlichen({ plan, ergebnis, api, repo, log = consol
     }
     const body = beschreibung(g, G.updates, plan.hinweise || []), title = titel(g, G.updates);
     let nr = G.pr, neu = false;
-    if (nr) await api(`repos/${repo}/pulls/${nr}`, { method: "PATCH", body: { title, body } });
+    if (nr) await prApi(`repos/${repo}/pulls/${nr}`, { method: "PATCH", body: { title, body } });
     else {
       try {
-        nr = (await api(`repos/${repo}/pulls`, { method: "POST", body: { title, body, head: G.branch, base: "main" } })).number;
+        nr = (await prApi(`repos/${repo}/pulls`, { method: "POST", body: { title, body, head: G.branch, base: "main" } })).number;
         neu = true;
       } catch (e) {
         if (e.status !== 403 && e.status !== 422) throw e;
@@ -655,8 +669,9 @@ async function hinweisIssue({ api, repo, gruppe, branch, title, grund }) {
 
 // ---------- Regelprüfung vor dem Merge (auto-merge.yml, Major: komponenten-pruefen.yml) ----------
 // Ergebnis { ergebnis: ok | hinter-main | abgelehnt, grund, release: ja | nein, pr }
-//   1. PR vom Workflow (github-actions[bot]) aus diesem Repository nach main, Branch fix/abhaengigkeiten-…, offen, kein Entwurf,
-//      Kopf = geprüfter Stand; alle Commits von github-actions[bot]
+//   1. PR vom Workflow (github-actions[bot] oder genau der Bot der GitHub App aus APP_SLUG = Repo-Variable
+//      KOMPONENTEN_APP_SLUG) aus diesem Repository nach main, Branch fix/abhaengigkeiten-…, offen, kein Entwurf,
+//      Kopf = geprüfter Stand; alle Commits von github-actions[bot] (so baut sie der Workflow immer, auch mit App)
 //   2. Geändert sind nur package.json, package-lock.json, .github/container-images.json, supabase/functions/**/*.ts – und
 //      darin nur Versionen (Gegenprobe: anwenden(alt, neue Versionen) ergibt genau die neuen Dateien); Lockfile passt dazu
 //   3. Kein Major-Update (ausser von einer Person freigegeben: major_freigeben), keine Rückstufung
@@ -671,14 +686,15 @@ export async function regelnPruefen({ env, api, git, quellen, jetzt = Date.now()
   try {
     if (!/^\d+$/.test(PR || "") || !SHA.test(KOPF || "")) nein(1, "PR-Nummer oder Commit fehlt");
     const pr = await api(`repos/${R}/pulls/${PR}`);
-    if (pr.user?.login !== BOT) nein(1, `PR von ${pr.user?.login}, nicht vom Workflow`);
+    const logins = workflowLogins(env.APP_SLUG);
+    if (!logins.includes(pr.user?.login) || (pr.user.login !== BOT && pr.user.type !== "Bot")) nein(1, `PR von ${pr.user?.login}, nicht vom Workflow`);
     if (pr.head?.repo?.full_name !== R) nein(1, "PR kommt nicht aus diesem Repository");
     if (pr.state !== "open" || pr.draft) nein(1, "PR ist nicht offen oder ein Entwurf");
     if (pr.base?.ref !== "main") nein(1, `Ziel ist ${pr.base?.ref}, nicht main`);
     if (!BRANCH.test(pr.head?.ref || "") || pr.head.ref !== env.REF) nein(1, `Branch ${pr.head?.ref} passt nicht (Lauf auf ${env.REF})`);
     if (pr.head?.sha !== KOPF) nein(1, "PR hat inzwischen einen neueren Commit");
     const major = pr.head.ref.includes("-major-");
-    const freigabe = env.FREIGABE === "true" && env.AUSLOESER && env.AUSLOESER !== BOT;
+    const freigabe = env.FREIGABE === "true" && env.AUSLOESER && !logins.includes(env.AUSLOESER);
 
     git("fetch", "-q", "origin", KOPF);
     const mb = git("merge-base", "HEAD", KOPF);
@@ -796,7 +812,7 @@ async function cli(befehl) {
     if (modus === "auto") modus = new Date(jetzt).getUTCDay() === 1 ? "woechentlich" : "sicherheit";
     if (!["woechentlich", "sicherheit"].includes(modus)) throw new Error(`Modus ${modus} unbekannt`);
     const datum = new Date(jetzt).toISOString().slice(0, 10);
-    const offen = repo && env.GH_TOKEN ? await offenePrs(api, repo) : { standard: [], major: [] };
+    const offen = repo && env.GH_TOKEN ? await offenePrs(api, repo, workflowLogins(env.APP_SLUG)) : { standard: [], major: [] };
     const behalten = {}, gruppen = {};
     for (const g of GRUPPEN) {
       const pr = offen[g][0];
@@ -831,7 +847,10 @@ async function cli(befehl) {
       const e = ergebnis[g] || { status: "leer" };
       if (!["leer", "neu", "gleich", "fremd", "veraltet"].includes(e.status) || !(e.sha === "" || SHA.test(e.sha || ""))) throw new Error(`Ergebnis ${g} ungültig`);
     }
-    for (const a of await veroeffentlichen({ plan, ergebnis, api, repo })) console.log(a);
+    // PR_TOKEN: Token der GitHub App (nur pull-requests: write auf dieses Repository); leer = GITHUB_TOKEN wie bisher
+    const prApi = env.PR_TOKEN ? githubApi(env.GITHUB_API_URL || "https://api.github.com", env.PR_TOKEN) : api;
+    console.log(env.PR_TOKEN ? "Pull Requests mit dem Token der GitHub App" : "Pull Requests mit dem GITHUB_TOKEN (keine GitHub App konfiguriert)");
+    for (const a of await veroeffentlichen({ plan, ergebnis, api, prApi, repo })) console.log(a);
   } else if (befehl === "regeln") {
     const r = await regelnPruefen({ env, api, git, quellen: registryQuellen({ token: env.GH_TOKEN }) });
     console.log(r.ergebnis === "abgelehnt" ? `::notice::Nicht automatisch gemergt – ${r.grund}` : r.grund);

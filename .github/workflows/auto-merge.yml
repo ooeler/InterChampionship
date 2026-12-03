@@ -117,6 +117,7 @@ jobs:
           KOPF: ${{ github.event.pull_request.head.sha }}
           REF: ${{ github.event.pull_request.head.ref }}
           FREIGABE: "false" # Major nie hier, nur über komponenten-pruefen.yml (major_freigeben, von einer Person gestartet)
+          APP_SLUG: ${{ vars.KOMPONENTEN_APP_SLUG }} # Bot der GitHub App gilt als Workflow (nur dieser, siehe SECURITY.md)
         run: node scripts/komponenten-updates.mjs regeln
 
   merge:

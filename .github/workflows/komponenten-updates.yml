@@ -8,8 +8,11 @@
 # Prüfung und Merge: auto-merge.yml (pull_request, einziger automatischer Merge-Weg, mit Regelprüfung; Major nur über
 # komponenten-pruefen.yml mit major_freigeben). Der Job "pr" wartet kurz auf diesen Lauf und meldet im PR, wenn er fehlt oder
 # auf eine Freigabe wartet (z. B. Freigabe-Pflicht für Erstbeitragende) – so bleibt ein PR nicht still liegen.
-# Härtung: keine Secrets ausser dem GITHUB_TOKEN, Rechte je Job, Antworten der Registries werden im Skript geprüft
-# (Versionen, Digests, Branches per Regex) und gelangen nur über env und execFile (ohne Shell) in Befehle.
+# GitHub App (optional): Sind die Secrets KOMPONENTEN_APP_CLIENT_ID/KOMPONENTEN_APP_KEY und die Variable KOMPONENTEN_APP_SLUG
+# gesetzt, pushen "branch" und erstellen "pr" mit einem kurzlebigen Token dieser App (nur contents bzw. pull-requests, nur dieses
+# Repository). Dann startet der pull_request-Lauf von auto-merge.yml ohne Freigabe. Ohne App alles wie bisher mit dem GITHUB_TOKEN.
+# Härtung: Secrets nur für das App-Token (eigener Schritt, gepinnte Action), sonst nur das GITHUB_TOKEN, Rechte je Job,
+# Antworten der Registries werden im Skript geprüft (Versionen, Digests, Branches per Regex) und gelangen nur über env und execFile (ohne Shell) in Befehle.
 name: Komponenten-Updates
 
 on:
@@ -53,6 +56,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }} # nur Leserechte (permissions oben)
           MODUS: ${{ inputs.modus || 'auto' }}
+          APP_SLUG: ${{ vars.KOMPONENTEN_APP_SLUG }} # offene PRs der App gehören auch dazu
         run: node scripts/komponenten-updates.mjs planen
 
   branch:
@@ -79,10 +83,37 @@ jobs:
         env:
           PLAN: ${{ needs.planen.outputs.plan }}
         run: node scripts/komponenten-updates.mjs bauen
+      # Optional GitHub App (SECURITY.md, Komponenten-Updates): Secrets KOMPONENTEN_APP_CLIENT_ID und KOMPONENTEN_APP_KEY,
+      # Variable KOMPONENTEN_APP_SLUG. Fehlt etwas oder scheitert das Token, geht es mit dem GITHUB_TOKEN weiter wie bisher.
+      - name: GitHub App konfiguriert?
+        id: app_konfig
+        if: steps.bauen.outputs.push != ''
+        env:
+          HAT_ID: ${{ secrets.KOMPONENTEN_APP_CLIENT_ID != '' }}
+          HAT_KEY: ${{ secrets.KOMPONENTEN_APP_KEY != '' }}
+          SLUG: ${{ vars.KOMPONENTEN_APP_SLUG }}
+        run: |
+          if [ "$HAT_ID" = true ] && [ "$HAT_KEY" = true ] && [[ "$SLUG" =~ ^[a-z0-9]([a-z0-9-]{0,32}[a-z0-9])?$ ]]; then
+            echo "app=ja" >> "$GITHUB_OUTPUT"
+          else
+            [ "$HAT_ID$HAT_KEY" = falsefalse ] && [ -z "$SLUG" ] || echo "::warning::GitHub App unvollständig konfiguriert (KOMPONENTEN_APP_CLIENT_ID, KOMPONENTEN_APP_KEY, KOMPONENTEN_APP_SLUG) – weiter mit dem GITHUB_TOKEN"
+            echo "app=nein" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Token der GitHub App
+        id: app
+        if: steps.bauen.outputs.push != '' && steps.app_konfig.outputs.app == 'ja'
+        continue-on-error: true # kein Token → GITHUB_TOKEN wie ohne App
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          client-id: ${{ secrets.KOMPONENTEN_APP_CLIENT_ID }}
+          private-key: ${{ secrets.KOMPONENTEN_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }} # nur dieses Repository
+          permission-contents: write # sonst nichts
       - name: Branches pushen
         if: steps.bauen.outputs.push != ''
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.app-slug == vars.KOMPONENTEN_APP_SLUG && steps.app.outputs.token || github.token }}
           PUSH: ${{ steps.bauen.outputs.push }}
         # Einträge branch=commit=bisheriger-commit; --force-with-lease überschreibt nur den erwarteten Stand
         run: |
@@ -114,9 +145,36 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 22
+      # Optional GitHub App (SECURITY.md, Komponenten-Updates): Secrets KOMPONENTEN_APP_CLIENT_ID und KOMPONENTEN_APP_KEY,
+      # Variable KOMPONENTEN_APP_SLUG. Fehlt etwas oder scheitert das Token, geht es mit dem GITHUB_TOKEN weiter wie bisher.
+      - name: GitHub App konfiguriert?
+        id: app_konfig
+        env:
+          HAT_ID: ${{ secrets.KOMPONENTEN_APP_CLIENT_ID != '' }}
+          HAT_KEY: ${{ secrets.KOMPONENTEN_APP_KEY != '' }}
+          SLUG: ${{ vars.KOMPONENTEN_APP_SLUG }}
+        run: |
+          if [ "$HAT_ID" = true ] && [ "$HAT_KEY" = true ] && [[ "$SLUG" =~ ^[a-z0-9]([a-z0-9-]{0,32}[a-z0-9])?$ ]]; then
+            echo "app=ja" >> "$GITHUB_OUTPUT"
+          else
+            [ "$HAT_ID$HAT_KEY" = falsefalse ] && [ -z "$SLUG" ] || echo "::warning::GitHub App unvollständig konfiguriert (KOMPONENTEN_APP_CLIENT_ID, KOMPONENTEN_APP_KEY, KOMPONENTEN_APP_SLUG) – weiter mit dem GITHUB_TOKEN"
+            echo "app=nein" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Token der GitHub App
+        id: app
+        if: steps.app_konfig.outputs.app == 'ja'
+        continue-on-error: true # kein Token → GITHUB_TOKEN wie ohne App
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          client-id: ${{ secrets.KOMPONENTEN_APP_CLIENT_ID }}
+          private-key: ${{ secrets.KOMPONENTEN_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }} # nur dieses Repository
+          permission-pull-requests: write # sonst nichts
       - name: Pull Requests und Prüfung
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }} # Labels, Kommentare, Hinweis-Issue, Prüflauf beobachten
+          PR_TOKEN: ${{ steps.app.outputs.app-slug == vars.KOMPONENTEN_APP_SLUG && steps.app.outputs.token || '' }} # PR erstellen/ändern/schliessen; leer = GITHUB_TOKEN
           PLAN: ${{ needs.planen.outputs.plan }}
           ERGEBNIS: ${{ needs.branch.outputs.ergebnis }}
         run: node scripts/komponenten-updates.mjs veroeffentlichen

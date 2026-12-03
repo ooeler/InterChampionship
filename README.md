@@ -115,6 +115,7 @@ Callback-URL für alle Anbieter: `https://bxzywtpddgtfgghyiduf.supabase.co/auth/
    - *Secrets*: `SUPABASE_ACCESS_TOKEN` (Supabase → Account → Access Tokens)
 4. **Settings → Code security**: *Dependabot alerts* und *Dependabot security updates* einschalten, *CodeQL* läuft über den Workflow.
    **Settings → Actions → General → Workflow permissions**: *Allow GitHub Actions to create and approve pull requests* einschalten (für Komponenten-Updates).
+   Optional, damit Komponenten-Updates ohne Freigabe von Hand geprüft und gemergt werden: eine eigene GitHub App mit den Secrets `KOMPONENTEN_APP_CLIENT_ID`, `KOMPONENTEN_APP_KEY` und der Variable `KOMPONENTEN_APP_SLUG` (Anleitung in `SECURITY.md`, *GitHub App für Komponenten-Updates*).
 5. Optional **Settings → Environments → github-pages → Required reviewers**: dich eintragen, dann fragt GitHub vor jedem Deploy zusätzlich nach.
 
 ### 6. Vollsicherung auf den eigenen Rechner

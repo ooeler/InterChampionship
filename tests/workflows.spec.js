@@ -393,9 +393,12 @@ test("Komponenten-Updates: Zeitplan, Rechte je Job, gleiche Action-SHAs, GH_TOKE
   expect(y).toMatch(/^permissions:\n  contents: read\n\n/m);
   expect(y).toMatch(/^concurrency:\n  group: komponenten-updates\n  cancel-in-progress: false\n/m);
   expect(y).not.toMatch(/^ {2}pull_request/m);
-  expect(y).not.toContain("secrets.");
+  // Secrets nur für das optionale Token der GitHub App: Prüfung, ob gesetzt (ohne Wert), und Eingabe der gepinnten Action
+  const APP_SECRETS = ["HAT_ID: ${{ secrets.KOMPONENTEN_APP_CLIENT_ID != '' }}", "HAT_KEY: ${{ secrets.KOMPONENTEN_APP_KEY != '' }}", "client-id: ${{ secrets.KOMPONENTEN_APP_CLIENT_ID }}", "private-key: ${{ secrets.KOMPONENTEN_APP_KEY }}"];
+  expect(y.split("\n").filter((l) => l.includes("secrets.")).map((l) => l.trim())).toEqual([...APP_SECRETS, ...APP_SECRETS]);
   const J = relJobs("komponenten-updates.yml");
   expect(Object.keys(J)).toEqual(["planen", "branch", "pr"]);
+  expect(J.planen).not.toContain("secrets.");
   const rechte = (j) => block(J[j], "    permissions:").filter((l) => l.trim()).map((l) => l.trim());
   expect(rechte("planen")).toEqual(["contents: read", "pull-requests: read"]);
   expect(rechte("branch")).toEqual(["contents: write"]);
@@ -406,19 +409,39 @@ test("Komponenten-Updates: Zeitplan, Rechte je Job, gleiche Action-SHAs, GH_TOKE
   expect(jobKey(J.pr, "needs")).toBe("[planen, branch]");
   // Fremde Actions: nur SHAs, die schon in den anderen Workflows stehen; Checkout ohne gespeichertes Token
   const andere = new Set(fs.readdirSync(path.join(__dirname, "..", ".github", "workflows")).filter((f) => !f.startsWith("komponenten-")).flatMap((f) => usesShas(wf(f))));
+  // Ausnahme: actions/create-github-app-token (nur hier), per SHA gepinnt (SHA hält Dependabot aktuell), überall derselbe
+  const appAction = y.split("\n").filter((l) => l.includes("create-github-app-token")).map((l) => l.trim());
+  expect(appAction).toHaveLength(2);
+  expect(appAction[0]).toMatch(/^uses: actions\/create-github-app-token@[0-9a-f]{40} # v\d+$/);
+  expect(appAction[1]).toBe(appAction[0]);
   for (const d of ["komponenten-updates.yml", "komponenten-pruefen.yml"]) {
     const u = usesShas(wf(d));
     expect(u.length, d).toBeGreaterThanOrEqual(2);
-    for (const x of u) expect(andere.has(x), `${d}: ${x}`).toBe(true);
+    for (const x of u) if (d !== "komponenten-updates.yml" || !x.startsWith("actions/create-github-app-token@")) expect(andere.has(x), `${d}: ${x}`).toBe(true);
   }
   for (const [n, j] of Object.entries(J)) {
     for (const s of schritte(j).filter((s) => s.includes("actions/checkout@"))) expect(s, n).toContain("persist-credentials: false");
     expect(block(j, "    env:"), n).toBeNull();
   }
   const S = Object.fromEntries(Object.entries(J).map(([n, j]) => [n, schritte(j)]));
+  // App-Token: nur bei vollständiger Konfiguration, Fehler → GITHUB_TOKEN; nur dieses Repository, nur das nötige Recht
+  for (const [job, recht, vorher] of [["branch", "permission-contents: write", "steps.bauen.outputs.push != '' && "], ["pr", "permission-pull-requests: write", ""]]) {
+    const konfig = S[job].find((x) => x.includes("id: app_konfig"));
+    const app = S[job].find((x) => x.includes("id: app\n"));
+    expect(konfig, job).toContain("SLUG: ${{ vars.KOMPONENTEN_APP_SLUG }}");
+    expect(app, job).toContain(`if: ${vorher}steps.app_konfig.outputs.app == 'ja'`);
+    expect(app, job).toContain("continue-on-error: true");
+    expect(app, job).toContain("repositories: ${{ github.event.repository.name }}");
+    expect(app.split("\n").filter((l) => l.includes("permission-")).map((l) => l.trim().replace(/ #.*/, "")), job).toEqual([recht]);
+    expect(S[job].indexOf(app), job).toBe(S[job].indexOf(konfig) + 1);
+  }
+  const APP_TOKEN = (sonst) => "${{ steps.app.outputs.app-slug == vars.KOMPONENTEN_APP_SLUG && steps.app.outputs.token || " + sonst + " }}";
+  expect(S.branch.find((x) => x.includes("Branches pushen"))).toContain(`GH_TOKEN: ${APP_TOKEN("github.token")}`);
+  expect(S.pr.find((x) => x.includes("Pull Requests und Prüfung"))).toContain(`PR_TOKEN: ${APP_TOKEN("''")}`);
+  expect(S.planen.find((x) => x.includes("run:"))).toContain("APP_SLUG: ${{ vars.KOMPONENTEN_APP_SLUG }}");
   const mitToken = Object.entries(S).flatMap(([n, L]) => L.filter((s) => s.includes("GH_TOKEN")).map((s) => `${n}: ${schrittName(s)}`));
   expect(mitToken).toEqual(["planen: Versionen und bekannte Lücken ermitteln", "branch: Branches pushen", "pr: Pull Requests und Prüfung"]);
-  for (const L of Object.values(S)) for (const s of L.filter((s) => s.includes("GH_TOKEN"))) expect(s).toContain("GH_TOKEN: ${{ github.token }}");
+  for (const L of [S.planen, S.pr]) for (const s of L.filter((s) => s.includes("GH_TOKEN"))) expect(s).toContain("GH_TOKEN: ${{ github.token }}");
   // Registry-Antworten nur übers Skript (Prüfung per Regex) und über env, nie als ${{ }} im Skript
   expect(S.planen.find((s) => s.includes("run:"))).toContain("run: node scripts/komponenten-updates.mjs planen");
   expect(S.branch.find((s) => s.includes("Branches bauen"))).toContain("run: node scripts/komponenten-updates.mjs bauen");
@@ -458,6 +481,32 @@ test("Komponenten-Updates: Push nur für gültige Branches und Commits, mit --fo
       const r = lauf(e);
       expect(r.status, e).not.toBe(0);
       expect(r.log.filter((l) => l.startsWith("git")), e).toEqual([]);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Ohne vollständige App-Konfiguration bleibt alles beim GITHUB_TOKEN; der Schritt scheitert nie
+test("Komponenten-Updates: GitHub App nur mit beiden Secrets und gültigem Slug, sonst GITHUB_TOKEN", { tag: "@logik" }, () => {
+  const { spawnSync } = require("child_process");
+  const os = require("os");
+  const J = relJobs("komponenten-updates.yml");
+  const skripte = ["branch", "pr"].map((j) => block(schritte(J[j]).find((x) => x.includes("id: app_konfig")), "        run: |").map((l) => l.slice(10)).join("\n"));
+  expect(skripte[0]).toBe(skripte[1]);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "app-"));
+  const lauf = (HAT_ID, HAT_KEY, SLUG) => {
+    const out = path.join(dir, "out");
+    fs.writeFileSync(out, "");
+    const r = spawnSync("bash", ["-eo", "pipefail", "-c", skripte[0]], { env: { ...process.env, HAT_ID, HAT_KEY, SLUG, GITHUB_OUTPUT: out }, encoding: "utf8" });
+    if (r.error && r.error.code == "ENOENT" && !process.env.CI) test.skip(true, "bash fehlt");
+    return { status: r.status, app: fs.readFileSync(out, "utf8").trim(), warnung: r.stdout.includes("::warning::") };
+  };
+  try {
+    expect(lauf("true", "true", "komponenten-app")).toEqual({ status: 0, app: "app=ja", warnung: false });
+    expect(lauf("false", "false", "")).toEqual({ status: 0, app: "app=nein", warnung: false }); // wie bisher, ohne Meldung
+    for (const [id, key, slug] of [["true", "false", "komponenten-app"], ["false", "true", "komponenten-app"], ["true", "true", ""], ["true", "true", "Evil App"], ["true", "true", "a[bot]"], ["true", "true", "x\ny"], ["false", "false", "komponenten-app"]]) {
+      expect(lauf(id, key, slug), `${id} ${key} ${slug}`).toEqual({ status: 0, app: "app=nein", warnung: true });
     }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
