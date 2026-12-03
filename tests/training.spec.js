@@ -89,6 +89,30 @@ test.describe("Training-Tab", () => {
     await expect(team(page, "SpVgg Nieder")).toContainText("8 angemeldet · 0 abgemeldet");
   });
 
+  test("Wieder anmelden per Tipp auf den Namen fragt zuerst nach", async ({ page }) => {
+    await page.clock.setFixedTime(new Date("2026-10-27T20:00:00"));
+    await seed(page, { player: null });
+    await openTraining(page);
+    const t = team(page, "SpVgg Nieder"), b = t.locator("[data-tp='Beat Rentsch']");
+    await b.click();
+    await overview(page).locator("form#abf input[name=g]").fill("Ferien");
+    await overview(page).locator("form#abf button.del").click();
+    await expect(t).toContainText("7 angemeldet · 1 abgemeldet");
+    await expect.poll(async () => (await db(page)).m[2].tr[1].ab).toEqual(["Beat Rentsch"]);
+    page.removeAllListeners("dialog");
+    const fragen = [];
+    page.on("dialog", (d) => { fragen.push(d.message()); d.dismiss() });
+    await b.click(); // Abbrechen: bleibt abgemeldet
+    await expect.poll(() => fragen).toEqual(["Beat Rentsch für das Training vom 28.10.2026 wieder anmelden?"]);
+    await expect(t).toContainText("7 angemeldet · 1 abgemeldet");
+    await page.waitForTimeout(600); // ein Speichern hätte nach 400 ms begonnen
+    expect((await db(page)).m[2].tr[1].ab).toEqual(["Beat Rentsch"]);
+    page.removeAllListeners("dialog");
+    page.on("dialog", (d) => d.accept());
+    await b.click(); // OK: wieder angemeldet
+    await expect(t).toContainText("8 angemeldet · 0 abgemeldet");
+  });
+
   test("Spieler können andere nicht abmelden", async ({ page }) => {
     await seed(page);
     await openTraining(page, SPIELER);
