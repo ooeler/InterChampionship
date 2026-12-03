@@ -62,6 +62,7 @@ jobs:
           REF: ${{ github.ref_name }}
           FREIGABE: ${{ inputs.major_freigeben }}
           AUSLOESER: ${{ github.triggering_actor }}
+          APP_SLUG: ${{ vars.KOMPONENTEN_APP_SLUG }} # Bot der GitHub App gilt als Workflow (nur dieser, siehe SECURITY.md)
         run: node scripts/komponenten-updates.mjs regeln
 
   merge:

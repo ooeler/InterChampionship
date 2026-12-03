@@ -518,4 +518,81 @@ test.describe("Komponenten-Updates", () => {
     const jung = { ...mitLock(alt, { sb: "2.120.0", pw: "1.64.1", hs: "14.1.1" }), ...m.anwenden(alt, { npm: { "@supabase/supabase-js": "2.120.0" } }) };
     expect((await regelLauf(m, { dateienKopf: jung, q: { osv: [vuln("GHSA-ssss-tttt-uuuu", "@supabase/supabase-js", [{ introduced: "2.0.0" }, { fixed: "2.120.0" }])] } })).ergebnis).toBe("ok");
   });
+
+  // ---- GitHub App (optional): ihr Bot-Login kommt nur aus der Repo-Variable KOMPONENTEN_APP_SLUG (env APP_SLUG) ----
+  const APP = "komponenten-app", APP_BOT = "komponenten-app[bot]";
+
+  test("GitHub App: Bot-Login nur aus einem gültigen Slug, sonst allein github-actions[bot]", L, async () => {
+    const m = await lade();
+    expect(m.appBot(APP)).toBe(APP_BOT);
+    expect(m.workflowLogins(APP)).toEqual(["github-actions[bot]", APP_BOT]);
+    for (const x of [undefined, null, "", " ", "Komponenten-App", "-app", "app-", "evil[bot]", "a b", "a/b", "github-actions[bot]", "x".repeat(35), "app\n"]) {
+      expect(m.appBot(x), JSON.stringify(x)).toBeNull();
+      expect(m.workflowLogins(x), JSON.stringify(x)).toEqual(["github-actions[bot]"]);
+    }
+  });
+
+  test("Regeln: PR vom Bot der konfigurierten App wird akzeptiert, fremde Bots und Personen nicht", L, async () => {
+    const m = await lade();
+    const app = { pr: { user: { login: APP_BOT, type: "Bot" } }, env: { APP_SLUG: APP } };
+    expect(await regelLauf(m, app)).toMatchObject({ ergebnis: "ok", grund: "Alle Regeln erfüllt (2 Paket(e), 1 Image(s))" });
+    // mit App bleibt github-actions[bot] gültig (offene PRs von vorher)
+    expect(await regelLauf(m, { env: { APP_SLUG: APP } })).toMatchObject({ ergebnis: "ok" });
+    const faelle = {
+      "App-Bot ohne Variable": { pr: app.pr },
+      "App-Bot mit leerer Variable": { pr: app.pr, env: { APP_SLUG: "" } },
+      "App-Bot mit ungültiger Variable": { pr: app.pr, env: { APP_SLUG: "komponenten-app[bot]" } },
+      "fremder Bot": { pr: { user: { login: "andere-app[bot]", type: "Bot" } }, env: { APP_SLUG: APP } },
+      "Dependabot": { pr: { user: { login: "dependabot[bot]", type: "Bot" } }, env: { APP_SLUG: APP } },
+      "Person": { pr: { user: { login: "ooeler", type: "User" } }, env: { APP_SLUG: APP } },
+      "Person mit Namen des Slugs": { pr: { user: { login: APP, type: "User" } }, env: { APP_SLUG: APP } },
+      "App-Login, aber kein Bot": { pr: { user: { login: APP_BOT, type: "User" } }, env: { APP_SLUG: APP } },
+    };
+    for (const [name, o] of Object.entries(faelle)) {
+      const r = await regelLauf(m, o);
+      expect(r.ergebnis, name).toBe("abgelehnt");
+      expect(r.grund, name).toMatch(/^Regel 1: PR von .*, nicht vom Workflow$/);
+    }
+    // Alle anderen Regeln gelten für den App-PR unverändert
+    expect(await regelLauf(m, { ...app, git: { autoren: `${BOT_MAIL} ${BOT_MAIL}\nevil@x ${BOT_MAIL}` } })).toMatchObject({ ergebnis: "abgelehnt", grund: expect.stringMatching(/^Regel 1: nicht alle Commits/) });
+    expect(await regelLauf(m, { ...app, git: { diff: "package.json\nscripts/build.mjs" } })).toMatchObject({ grund: expect.stringMatching(/^Regel 2: /) });
+    expect(await regelLauf(m, { ...app, visuell: VIS("failure") })).toMatchObject({ grund: expect.stringMatching(/^Regel 7: /) });
+    const alt = DATEIEN();
+    expect(await regelLauf(m, { ...app, dateienKopf: { ...alt, ...m.anwenden(alt, { npm: { "web-push": "4.0.0" } }) } })).toMatchObject({ grund: expect.stringMatching(/^Regel 3: /) });
+    const jung = { ...alt, ...m.anwenden(alt, { npm: { "@supabase/supabase-js": "2.120.0" } }), "package-lock.json": lock({ sb: "2.120.0", pw: "1.64.1", hs: "14.1.1" }) };
+    expect(await regelLauf(m, { ...app, dateienKopf: jung })).toMatchObject({ grund: expect.stringMatching(/^Regel 4: /) });
+    // Major-Freigabe gilt nicht, wenn der App-Bot den Lauf auslöst
+    const major = { ...alt, ...m.anwenden(alt, { npm: { "web-push": "4.0.0" } }) };
+    const mb = { pr: { ...app.pr, head: { repo: { full_name: R }, ref: "fix/abhaengigkeiten-major-2026-11-16", sha: KOPF } }, env: { APP_SLUG: APP, REF: "fix/abhaengigkeiten-major-2026-11-16", FREIGABE: "true" } };
+    expect((await regelLauf(m, { dateienKopf: major, ...mb, env: { ...mb.env, AUSLOESER: "ooeler" } })).ergebnis).toBe("ok");
+    expect((await regelLauf(m, { dateienKopf: major, ...mb, env: { ...mb.env, AUSLOESER: APP_BOT } })).ergebnis).toBe("abgelehnt");
+  });
+
+  test("GitHub App: offene PRs der App zählen nur mit Variable; PRs werden über das App-Token erstellt, sonst wie bisher", L, async () => {
+    const m = await lade();
+    const pr = (nummer, login, ref) => ({ number: nummer, user: { login }, head: { repo: { full_name: R }, ref, sha: S }, base: { ref: "main" } });
+    const liste = [pr(3, "github-actions[bot]", "fix/abhaengigkeiten-2026-11-09"), pr(4, APP_BOT, "fix/abhaengigkeiten-major-2026-11-16"), pr(5, "andere-app[bot]", "fix/abhaengigkeiten-2026-11-16"), pr(6, "ooeler", "fix/abhaengigkeiten-2026-11-16")];
+    const api = async () => liste;
+    expect(await m.offenePrs(api, R)).toEqual({ standard: [{ nummer: 3, branch: "fix/abhaengigkeiten-2026-11-09", sha: S }], major: [] });
+    expect(await m.offenePrs(api, R, m.workflowLogins(""))).toEqual({ standard: [{ nummer: 3, branch: "fix/abhaengigkeiten-2026-11-09", sha: S }], major: [] });
+    expect(await m.offenePrs(api, R, m.workflowLogins(APP))).toEqual({ standard: [{ nummer: 3, branch: "fix/abhaengigkeiten-2026-11-09", sha: S }], major: [{ nummer: 4, branch: "fix/abhaengigkeiten-major-2026-11-16", sha: S }] });
+
+    const plan = await planFuer(m);
+    const ergebnis = { standard: { status: "neu", sha: S }, major: { status: "neu", sha: S } };
+    // mit App: PR erstellen und ändern über prApi, Labels und Prüflauf über api (GITHUB_TOKEN)
+    const a = apiMock(), b = apiMock();
+    expect(await m.veroeffentlichen({ plan, ergebnis, api: a.api, prApi: b.api, repo: R, log: () => {} })).toEqual(["standard: PR #42 erstellt, Prüfung gestartet", "major: PR #17 aktualisiert, Prüfung gestartet"]);
+    expect(b.log.map((l) => l.split(" ").slice(0, 2).join(" "))).toEqual([`POST repos/${R}/pulls`, `PATCH repos/${R}/pulls/17`]);
+    expect(a.log.some((l) => /^(POST|PATCH) repos\/[^/]+\/[^/]+\/pulls/.test(l))).toBe(false);
+    expect(a.log).toContain(`POST repos/${R}/issues/42/labels {"labels":["abhaengigkeiten"]}`);
+    // ohne App (kein prApi): alles über api wie bisher
+    const c = apiMock();
+    await m.veroeffentlichen({ plan, ergebnis, api: c.api, repo: R, log: () => {} });
+    expect(c.log.filter((l) => /^(POST|PATCH) repos\/[^/]+\/[^/]+\/pulls/.test(l)).map((l) => l.split(" ").slice(0, 2).join(" "))).toEqual([`POST repos/${R}/pulls`, `PATCH repos/${R}/pulls/17`]);
+    // Schliessen über prApi
+    const d = apiMock(), e = apiMock();
+    await m.veroeffentlichen({ plan, ergebnis: { standard: { status: "leer", sha: "" }, major: { status: "leer", sha: "" } }, api: d.api, prApi: e.api, repo: R, log: () => {} });
+    expect(e.log).toEqual([`PATCH repos/${R}/pulls/17 {"state":"closed"}`]);
+    expect(d.log.filter((l) => l.startsWith("POST"))).toHaveLength(1); // Kommentar
+  });
 });
