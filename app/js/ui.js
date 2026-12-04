@@ -49,7 +49,7 @@ if(D.tadd){if(!canTeam())return;var base=TSEL?trAt(TSEL).x.d:TD,nd=new Date(base
 if(D.tdel){if(!canTeam()||!confirm("Training löschen?"))return;var dl=trAt(TSEL);S.m[dl.mi].tr.splice(dl.ti,1);TSEL=null;save()}else
 if(D.reload){location.reload();return}
 if(D.snap){sb.rpc("snapshot_league",{reason:"manuell"}).then(function(r){if(r.error)alert(r.error.message);HIST=null;render()});return}
-if(D.restore){if(!confirm("Diese Version wiederherstellen? Der aktuelle Stand wird vorher gesichert."))return;clearTimeout(tm);sb.rpc("restore_league_state",{hid:+D.restore}).then(function(r){if(r.error){alert(r.error.message);return}reloadState().then(function(){alert("Version wiederhergestellt.")})});return}
+if(D.restore){if(!confirm("Diese Version wiederherstellen? Der aktuelle Stand wird vorher gesichert."))return;clearTimeout(tm);tm=null;sb.rpc("restore_league_state",{hid:+D.restore}).then(function(r){if(r.error){alert(r.error.message);return}reloadState().then(function(){alert("Version wiederhergestellt.")})});return}
 if(D.leadme){var li=D.leadme.split(","),lx=S.m[+li[0]].tr[+li[1]];if(lx.lead==PLAYER)delete lx.lead;else if(!lx.lead||confirm(lx.lead+" leitet dieses Training. Selbst übernehmen?"))lx.lead=PLAYER;save();act(1)}else
 if(D.abw){if(started(trAt(D.abw).x)){alert("Das Training hat schon begonnen.");return}TCH=TCH==D.abw?null:D.abw;ABF=null}else if(D.stt){var sq=D.stt.split("|");if(sq[1]!="x"&&sq[1]!="off"&&lateLock(trAt(sq[0]).x,PLAYER,sq[1]=="on"?"":sq[1])){alert(LATEMSG);return}if(sq[1]=="x"){ABF=null}else if(sq[1]=="off"||sq[1]=="u"||(sq[1]=="v"&&stOf(trAt(sq[0]).x,PLAYER)!="v")){ABF=sq[0];ABFS=sq[1];ABFW="mine";render();abFocus();return}else{setSt(sq[0],PLAYER,sq[1]=="on"?"":sq[1]);TCH=null;ABF=null}}else
 if(D.fbk){FBD.kind=D.fbk;FBM=null}else
