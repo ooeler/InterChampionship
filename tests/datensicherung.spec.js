@@ -1,4 +1,4 @@
-const { test, expect, login, teamsOffen, ruhig, erwarteDialog, naechsterDialog } = require("./fixtures");
+const { test, expect, setup, login, teamsOffen, ruhig, erwarteDialog, naechsterDialog } = require("./fixtures");
 
 const ADMIN = { email: "admin@flyingpenguins.test", password: "admin123" };
 const SPIELER = { email: "spieler@flyingpenguins.test", password: "spieler123" };
@@ -71,6 +71,38 @@ test.describe("Datensicherung & Rollback", () => {
     expect(await fertig).toBe("Version wiederhergestellt.");
     expect((await db(page)).data.t[0].n).toBe("Alte Daten");
     await expect(card.locator(".row").first()).toContainText("vor Wiederherstellung");
+  });
+
+  test("Wiederherstellen direkt nach einer Änderung: Live-Updates kommen danach wieder an", async ({ page, context }, ti) => {
+    test.skip(ti.project.name != "desktop", "geräteunabhängig: nur einmal (desktop)");
+    await seedOld(page);
+    await login(page, ADMIN);
+    await expect.poll(() => page.evaluate(() => !!me && !!BASE), { timeout: 10000 }).toBe(true);
+    await ruhig(page);
+    await page.click("nav [data-tab=team]"); await teamsOffen(page);
+    await page.click("h3[data-acc=ds]");
+    const card = page.locator(".card", { hasText: "Datensicherung" });
+    await card.locator("[data-snap]").click();
+    await expect(card.locator(".row").first()).toContainText("manuell");
+
+    // Änderung (Speichern geplant), dann sofort eine Version wiederherstellen
+    erwarteDialog(page, { typ: "confirm", text: "Diese Version wiederherstellen?", mal: 1 });
+    const fertig = naechsterDialog(page, { typ: "alert" });
+    expect(await page.evaluate(() => { S.t[0].n = "Verworfen"; save(); return !!tm })).toBe(true);
+    await card.locator(".row", { hasText: "manuell" }).locator("[data-restore]").click();
+    expect(await fertig).toBe("Version wiederhergestellt.");
+    await ruhig(page); // kein Speichern mehr geplant
+    expect((await db(page)).data.t[0].n).toBe("Alte Daten");
+
+    // Ein zweites Gerät ändert: die erste Seite übernimmt das Live-Update
+    const b = await context.newPage();
+    await setup(b);
+    await b.goto("/");
+    await expect.poll(() => b.evaluate(() => !!me && !!BASE), { timeout: 10000 }).toBe(true);
+    await b.evaluate(() => { S.m[2].ref = "Bruno"; save() });
+    await expect.poll(async () => (await db(page)).data.m[2].ref).toBe("Bruno");
+    await expect.poll(() => page.evaluate(() => S.m[2].ref)).toBe("Bruno");
+    expect(await page.evaluate(() => S.t[0].n)).toBe("Alte Daten");
   });
 
   for (const [wer, user] of [["Captain", undefined], ["Spieler", SPIELER]]) {
