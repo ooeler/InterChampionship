@@ -2,7 +2,7 @@
 // Ohne Wahl gilt das berechnete Datum (2. Mittwoch im Dezember, 1. Freitag im Mai).
 const fs = require("fs");
 const path = require("path");
-const { test, expect, login, teamsOffen } = require("./fixtures");
+const { test, expect, login, teamsOffen, erwarteDialog, ruhig } = require("./fixtures");
 
 const ADMIN = { email: "admin@flyingpenguins.test", password: "admin123" };
 const SPIELER = { email: "spieler@flyingpenguins.test", password: "spieler123" };
@@ -28,8 +28,7 @@ async function openEditor(page) {
 }
 function dialogs(page, answer = () => true) {
   const L = [];
-  page.removeAllListeners("dialog");
-  page.on("dialog", (d) => { L.push(d.type() + ": " + d.message()); return d.type() == "confirm" && answer(d.message()) ? d.accept() : d.dismiss(); });
+  erwarteDialog(page, { antwort: (m, t) => { L.push(t + ": " + m); return t == "confirm" && answer(m) } });
   return L;
 }
 const wev = (page) => page.locator("#term [data-wev]");
@@ -126,7 +125,7 @@ test("Winter Event: nicht am Match Day, nicht ausserhalb der Saison, nicht am So
     await expect.poll(() => L.join()).toContain(msg);
     await expect(wev(page)).toHaveValue("2026-12-09");
   }
-  await page.waitForTimeout(600);
+  await ruhig(page);
   expect(await db(page)).toEqual(vorher);
 });
 

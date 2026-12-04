@@ -1,6 +1,6 @@
 const fs = require("fs");
 const path = require("path");
-const { test, expect, login } = require("./fixtures");
+const { test, expect, login, erwarteDialog } = require("./fixtures");
 
 const SPIELER = { email: "spieler@flyingpenguins.test", password: "spieler123" };
 const SICHT = /Abmeldung|Knie|Jemand Anderes|Max Gast|Pfeifer/;
@@ -75,7 +75,7 @@ test.describe("Datenschutz", () => {
     expect(await page.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem("__mock_db")).data))).not.toContain("Geheimer Arzttermin");
     expect(JSON.stringify(await page.evaluate(async () => (await sb.rpc("public_league")).data))).not.toContain("Geheimer Arzttermin");
     // ein anderer Spieler sieht ihn nicht
-    const abmelden = async () => { await page.click("#lo"); await page.click("[data-lo]"); await expect(page.locator("#li")).toBeVisible(); };
+    const abmelden = async () => { await page.click("#lo"); erwarteDialog(page, { typ: "confirm", text: "Abmelden?", mal: 1 }); await page.click("[data-lo]"); await expect(page.locator("#li")).toBeVisible(); };
     await abmelden();
     await page.evaluate(() => localStorage.setItem("__mock_player", "Silvan Frey"));
     await login(page, SPIELER);

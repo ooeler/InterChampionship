@@ -1,7 +1,7 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { test, expect, login } = require("./fixtures");
+const { test, expect, login, erwarteDialog, naechsterDialog } = require("./fixtures");
 
 const SPIELER = { email: "spieler@flyingpenguins.test", password: "spieler123" };
 const ADMIN = { email: "admin@flyingpenguins.test", password: "admin123" };
@@ -18,6 +18,12 @@ async function seed(page, seasons = [], ph = []) {
   }, { seasons, ph });
 }
 const S2526 = { season: "25/26", sommer: "SpVgg Nieder", winter: "Lochball Legenden", attendance: "Beat Rentsch", scorer: "Silvan Frey", goals: "Silvan Frey", note: null };
+// Fotos einer Saison werden nachgeladen und ersetzen die Karte: erst danach bedienen. HP[s] ist schon während der Abfrage
+// ein (leeres) Array; die Mock-Antwort kommt als Microtask, ist also nach einem Durchlauf der Ereignisschleife verarbeitet.
+const fotosGeladen = async (page, s) => {
+  await page.waitForFunction((s) => Array.isArray(HP[s]), s);
+  await page.evaluate(() => new Promise((r) => setTimeout(r, 0)));
+};
 const hall = async (page, user) => {
   if (user) await login(page, user); else await page.reload();
   await page.click("nav [data-tab=hall]");
@@ -80,12 +86,15 @@ test.describe("Hall of INTER Fame", () => {
     expect((await hallDb(page)).length).toBe(1);
 
     await page.click("[data-hse='new']");
+    const doppelt = naechsterDialog(page, { typ: "alert" });
     await f.locator("button.add", { hasText: "Speichern" }).click(); // gleiche Saison nochmals
+    expect(await doppelt).toBe("Diese Saison gibt es schon. Du kannst sie unten bearbeiten.");
     await expect(f).toBeVisible();
     expect((await hallDb(page)).length).toBe(1);
     await f.locator("[data-hse='']").click();
 
-    await page.locator("[data-hsd='26/27']").dispatchEvent("click"); // Rückfrage wird bestätigt; der Hinweis kann den Knopf kurz überdecken
+    erwarteDialog(page, { typ: "confirm", text: "Saison 26/27 mit allen Fotos löschen?", mal: 1 });
+    await page.locator("[data-hsd='26/27']").dispatchEvent("click"); // Rückfrage bestätigen; der Hinweis kann den Knopf kurz überdecken
     await expect(c).toHaveCount(0);
     expect(await hallDb(page)).toEqual([]);
   });
@@ -103,12 +112,13 @@ test.describe("Hall of INTER Fame", () => {
     await expect(page.locator("#toast")).toContainText("Saison gespeichert.");
     expect((await hallDb(page)).map((x) => x.season)).toEqual(["24/25"]);
 
-    await page.waitForFunction(() => Array.isArray(HP["24/25"]));
-    await page.waitForTimeout(100);
+    await fotosGeladen(page, "24/25");
     await page.locator("[data-hkd=sommer]").setInputFiles(file);
     await expect(page.locator(".hw img")).toHaveCount(1);
+    erwarteDialog(page, { typ: "confirm", text: "Foto löschen?", mal: 1 });
     await page.click(".hw [data-hpd]");
     await expect.poll(() => photos(page)).toEqual([]);
+    erwarteDialog(page, { typ: "confirm", text: "Saison 24/25 mit allen Fotos löschen?", mal: 1 });
     await page.click("[data-hsd='24/25']");
     await expect.poll(() => hallDb(page)).toEqual([]);
   });
@@ -119,7 +129,9 @@ test.describe("Hall of INTER Fame", () => {
     await page.click("[data-hse='new']");
     const f = page.locator("form#hsf");
     await f.locator("input[name=season]").fill("<b>x</b>");
+    const ungueltig = naechsterDialog(page, { typ: "alert" });
     await f.locator("button.add", { hasText: "Speichern" }).click();
+    expect(await ungueltig).toBe("Bitte die Saison angeben, z. B. 26/27.");
     expect(await hallDb(page)).toEqual([]);
     await f.locator("input[name=season]").fill("24/25");
     await f.locator("button.add", { hasText: "Speichern" }).click();
@@ -132,8 +144,7 @@ test.describe("Hall of INTER Fame", () => {
     await seed(page, [S2526]);
     await hall(page, ADMIN);
     // Fotos werden nachgeladen und ersetzen die Karte: erst danach bedienen
-    const ruhig = () => page.waitForFunction(() => Array.isArray(HP["25/26"])).then(() => page.waitForTimeout(100));
-    await ruhig();
+    await fotosGeladen(page, "25/26");
     await page.locator("[data-hcap='25/26']").fill("Siegerfoto");
     await page.locator("[data-hup='25/26']:not([data-hkd])").setInputFiles(file);
     await expect(page.locator(".hph img")).toHaveCount(1);
@@ -141,13 +152,15 @@ test.describe("Hall of INTER Fame", () => {
     const p = await photos(page);
     expect(p[0].season).toBe("25/26");
     expect(p[0].data).toMatch(/^data:image\/jpeg;base64,/);
+    erwarteDialog(page, { typ: "confirm", text: "Foto löschen?", mal: 1 });
     await page.click("[data-hpd]");
     await expect(page.locator(".hph img")).toHaveCount(0);
     expect(await photos(page)).toEqual([]);
 
-    await ruhig();
+    await fotosGeladen(page, "25/26");
     await page.locator("[data-hup='25/26']:not([data-hkd])").setInputFiles(file);
     await expect(page.locator(".hph img")).toHaveCount(1);
+    erwarteDialog(page, { typ: "confirm", text: "Saison 25/26 mit allen Fotos löschen?", mal: 1 });
     await page.click("[data-hsd='25/26']");
     await expect.poll(() => photos(page)).toEqual([]);
   });
@@ -157,8 +170,7 @@ test.describe("Hall of INTER Fame", () => {
     fs.writeFileSync(file, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64"));
     await seed(page, [S2526]);
     await hall(page, ADMIN);
-    await page.waitForFunction(() => Array.isArray(HP["25/26"]));
-    await page.waitForTimeout(100);
+    await fotosGeladen(page, "25/26");
     await expect(page.locator(".hw figure")).toHaveCount(3);
     await expect(page.locator(".hw figcaption")).toHaveText([/Intermeister/, /Anwesenheit/, /Topskorer/]);
     await expect(page.locator(".hw .hwa")).toHaveCount(3);
@@ -177,6 +189,7 @@ test.describe("Hall of INTER Fame", () => {
     expect(p.map((x) => x.kind).sort()).toEqual(["attendance", "scorer", "sommer"]);
     expect(p.every((x) => x.season == "25/26" && x.caption == null && x.data.startsWith("data:image/jpeg;base64,"))).toBe(true);
 
+    erwarteDialog(page, { typ: "confirm", text: "Foto löschen?", mal: 1 });
     await page.locator(".hw figure", { hasText: "Anwesenheit" }).locator("[data-hpd]").click();
     await expect(page.locator(".hw img")).toHaveCount(2);
     await expect(page.locator(".hw figure", { hasText: "Anwesenheit" }).locator(".hwa")).toBeVisible();

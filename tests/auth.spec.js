@@ -1,4 +1,4 @@
-const { test, expect, setup, login, openLogin, USER } = require("./fixtures");
+const { test, expect, setup, login, openLogin, USER, saisonAnlegen, erwarteDialog } = require("./fixtures");
 
 test.describe("Login", () => {
   test("Ohne Login nur die öffentliche Rangliste und die Infos", async ({ page }) => {
@@ -61,6 +61,9 @@ test.describe("Login", () => {
   });
 
   test("Einladungslink: Passwort festlegen, dann App", async ({ page }) => {
+    await page.goto("/");
+    await saisonAnlegen(page); // neue Person ist Spieler: der Saisonstand besteht schon
+    await page.goto("about:blank");
     await page.goto("/#access_token=x&type=invite&email=neu%40flyingpenguins.test");
     await expect(page.locator("#auth h1")).toHaveText("Passwort festlegen");
     await expect(page.locator("#auth")).toContainText("neu@flyingpenguins.test");
@@ -173,7 +176,7 @@ test.describe("Login", () => {
   test("Abmelden löscht lokale Daten", async ({ page }) => {
     await login(page);
     await page.click("#lo"); // Benutzermenü
-    await page.click("[data-lo]");
+    erwarteDialog(page, { typ: "confirm", text: "Abmelden?", mal: 1 }); await page.click("[data-lo]");
     await expect(page.locator("#li")).toBeVisible(); // zurück in der öffentlichen Rangliste
     await expect(page.locator("nav button")).toHaveCount(3); // Rangliste, Hall, Infos
     expect(await page.evaluate(() => localStorage.getItem("ic_state"))).toBeNull();

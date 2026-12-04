@@ -1,4 +1,4 @@
-const { test, expect, setup, login, teamsOffen } = require("./fixtures");
+const { test, expect, setup, login, teamsOffen, naechsterDialog, erwarteDialog, ruhig } = require("./fixtures");
 
 const plus = (k, t) => `[data-k=${k}][data-t="${t}"][data-d="1"]`;
 
@@ -120,7 +120,10 @@ test.describe("Daten & Synchronisation", () => {
     expect(json.t[0].n).toBe("Lochball Legenden");
 
     json.t[0].n = "Aus Backup";
+    erwarteDialog(page, { typ: "confirm", text: "Backup laden?", mal: 1 });
+    const geladen = naechsterDialog(page, { typ: "alert" });
     await page.setInputFiles("[data-imp]", { name: "b.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(json)) });
+    expect(await geladen).toBe("Backup geladen.");
     await expect(page.locator("#sub")).toHaveText("Aus Backup vs SpVgg Nieder");
   });
 
@@ -143,9 +146,29 @@ test.describe("Daten & Synchronisation", () => {
   test("Ungültiges Backup wird abgelehnt", async ({ page }) => {
     await login(page);
     await page.click("nav [data-tab=team]"); await teamsOffen(page);
-    const msg = page.waitForEvent("dialog");
+    const msg = naechsterDialog(page);
     await page.setInputFiles("[data-imp]", { name: "x.json", mimeType: "application/json", buffer: Buffer.from("{\"foo\":1}") });
-    expect((await msg).message()).toContain("kein gültiges Backup");
+    expect(await msg).toContain("kein gültiges Backup");
     await expect(page.locator("#sub")).toHaveText("Lochball Legenden vs SpVgg Nieder");
   });
+});
+
+test("Saisonname ändern: gespeichert und nach Neuladen sichtbar", async ({ page }) => {
+  test.skip(test.info().project.name != "desktop", "geräteunabhängig: nur einmal (desktop)");
+  await login(page);
+  await page.click("nav [data-tab=team]"); await teamsOffen(page);
+  const sn = page.locator("input[data-sn]");
+  await expect(sn).toHaveValue("26/27");
+  await sn.fill("27/28");
+  await sn.blur();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("__mock_db")).data.sn)).toBe("27/28");
+  await expect(page.locator("#h1")).toContainText("27/28");
+  await ruhig(page);
+  // Lokale Kopie verwerfen: nach dem Neuladen kommt der Name vom Server
+  await page.evaluate(() => { localStorage.removeItem("ic_state"); localStorage.removeItem("ic_base") });
+  await page.reload();
+  await expect(page.locator("#h1")).toContainText("27/28");
+  await expect(page).toHaveTitle("Herren Inter 27/28");
+  await page.click("nav [data-tab=team]"); await teamsOffen(page);
+  await expect(page.locator("input[data-sn]")).toHaveValue("27/28");
 });

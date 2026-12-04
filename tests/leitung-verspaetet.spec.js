@@ -2,7 +2,7 @@
 // und „Verspätet“ bis 30 Minuten vor Beginn, am Trainingstag mit Push an Trainingsleitung und Spielleitung.
 const fs = require("fs");
 const path = require("path");
-const { test, expect, login, teamsOffen } = require("./fixtures");
+const { test, expect, login, teamsOffen, ruhig, erwarteDialog, naechsterDialog } = require("./fixtures");
 
 const SPIELER = { email: "spieler@flyingpenguins.test", password: "spieler123" };
 const CAPTAIN = { email: "captain@flyingpenguins.test", password: "geheim123" };
@@ -77,7 +77,8 @@ test.describe("Trainingsleitung einteilen nur die Spielleitung", () => {
     await seed(page);
     await open(page, SPIELER);
     await expect(first(page)).toContainText("Leitung: Beat Rentsch");
-    await first(page).locator("[data-leadme]").click(); // Übernehmen (Bestätigung wird angenommen)
+    erwarteDialog(page, { typ: "confirm", text: "Beat Rentsch leitet dieses Training. Selbst übernehmen?", mal: 1 });
+    await first(page).locator("[data-leadme]").click(); // Übernehmen
     await expect(first(page)).toContainText("Du leitest das Training");
     await expect.poll(async () => (await db(page)).m[2].tr[1].lead).toBe("Silvan Frey");
     await first(page).locator("[data-leadme]").click(); // Abgeben
@@ -165,8 +166,10 @@ test.describe("Verspätet bis 30 Minuten vor Beginn", () => {
     await expect(mine(page).locator("[data-stt$='|u']")).toBeEnabled(); // Unsicher bis Beginn (wie bisher)
     await expect(mine(page).locator(".stl")).toHaveText("Verspätet melden oder zurücknehmen geht bis 30 Minuten vor Trainingsbeginn.");
     await expect(mine(page).locator("[data-stt$='|off']")).toHaveCount(0); // Abmelden: weiterhin 23 h
-    // auch ohne Knopf (z. B. per Skript) nicht gespeichert
+    // auch ohne Knopf (z. B. per Skript) nicht gespeichert, mit Hinweis
+    const hinweis = naechsterDialog(page, { typ: "alert" });
     await page.evaluate(() => setSt("2,1", PLAYER, "v"));
+    expect(await hinweis).toContain("Verspätet melden oder zurücknehmen geht nur bis 30 Minuten vor Trainingsbeginn.");
     expect((await db(page)).m[2].tr[1].st).toBeUndefined();
     expect((await log(page)).some((l) => l.op == "invoke" && l.body.type == "late")).toBe(false);
   });
@@ -189,7 +192,7 @@ test.describe("Verspätet bis 30 Minuten vor Beginn", () => {
     await mine(page).locator("form#abf input[name=g]").fill("ca. 15 Min. später");
     await mine(page).locator("form#abf button").first().click();
     await expect.poll(async () => (await db(page)).m[2].tr[1].st).toEqual({ "Silvan Frey": "v" });
-    await page.waitForTimeout(300);
+    await ruhig(page);
     expect((await log(page)).some((l) => l.op == "invoke" && l.body.type == "late")).toBe(false);
   });
 });

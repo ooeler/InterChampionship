@@ -214,6 +214,30 @@ test.describe("Monats-Rückblick", () => {
     expect(s.text.split("\n")[1]).toBe("Lochball Legenden 5 : 3 SpVgg Nieder – Sieger: Lochball Legenden");
   });
 
+  test("teilen ohne Teilen-Funktion: Text in die Zwischenablage, mit Hinweis", async ({ page }) => {
+    test.skip(test.info().project.name != "desktop", "geräteunabhängig: nur einmal (desktop)");
+    await seed(page, PATCH);
+    await login(page, SPIELER);
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "share", { configurable: true, value: undefined });
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: (t) => { window.__kopie = t; return Promise.resolve() } } });
+    });
+    await page.click("nav [data-tab=spiel]");
+    await page.click("[data-c='2']");
+    const c = card(page, "Rückblick November");
+    await c.locator("[data-recap]").click();
+    await expect(page.locator("#toast")).toContainText("Rückblick kopiert – jetzt im Gruppenchat einfügen.");
+    const t = (await page.evaluate(() => window.__kopie)).split("\n");
+    expect(t[0]).toBe("Herren Inter · Rückblick November");
+    expect(t[1]).toBe("Lochball Legenden 5 : 3 SpVgg Nieder – Sieger: Lochball Legenden");
+    expect(t.join("\n")).toContain("Silvan Frey (3)");
+    // Kopieren verweigert (z. B. ohne Berechtigung): Hinweis statt stiller Fehler
+    await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error("nein")) });
+    await page.locator("#toast").click();
+    await c.locator("[data-recap]").click();
+    await expect(page.locator("#toast")).toContainText("Kopieren ging nicht. Bitte manuell teilen.");
+  });
+
   const zeile = async (page, L) => {
     await seed(page, PATCH);
     const w = await page.evaluate((L) => {

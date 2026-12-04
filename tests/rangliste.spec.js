@@ -1,4 +1,4 @@
-const { test, expect, login } = require("./fixtures");
+const { test, expect, login, ruhig } = require("./fixtures");
 
 const board = (page, title) => page.locator(".card", { has: page.locator("h3", { hasText: new RegExp("^" + title + "$") }) });
 
@@ -19,7 +19,7 @@ test.describe("Rangliste", () => {
     await expect(board(page, "Anwesenheit Saison")).toBeVisible();
     // nur lesen: nichts wird gespeichert
     await page.evaluate(() => { S.t[0].n = "Hack"; save() });
-    await page.waitForTimeout(600);
+    await ruhig(page);
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem("__mock_db")).data.t[0].n)).toBe("Öffentliche Pinguine");
   });
 

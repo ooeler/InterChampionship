@@ -1,4 +1,4 @@
-const { test, expect, login } = require("./fixtures");
+const { test, expect, login, ruhig } = require("./fixtures");
 
 const maint = (page, on) => page.evaluate((on) => localStorage.setItem("__mock_maint", on ? "1" : "0"), on);
 
@@ -24,7 +24,7 @@ test.describe("Wartungsseite", () => {
     await expect(page.locator("#wart")).toBeVisible();
     const before = await page.evaluate(() => localStorage.getItem("__mock_db"));
     await page.evaluate(() => { S.t[0].n = "Während Wartung"; save(); });
-    await page.waitForTimeout(800);
+    await ruhig(page);
     expect(await page.evaluate(() => localStorage.getItem("__mock_db"))).toBe(before);
     expect(await page.evaluate(() => localStorage.getItem("ic_dirty"))).toBe("1");
   });

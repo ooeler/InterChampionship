@@ -1,4 +1,4 @@
-const { test, expect, login, teamsOffen } = require("./fixtures");
+const { test, expect, login, teamsOffen, erwarteDialog, naechsterDialog } = require("./fixtures");
 
 const SPIELER = { email: "spieler@flyingpenguins.test", password: "spieler123" };
 const ADMIN = { email: "admin@flyingpenguins.test", password: "admin123" };
@@ -51,9 +51,12 @@ test.describe("Strafenkatalog", () => {
     await expect(katalog(page).locator(".catr", { hasText: "Handy" })).toBeVisible();
     expect((await cat(page)).map((c) => c.reason).sort()).toEqual(["Handy im Training", "zu spät gekommen"]);
     // doppelt geht nicht
+    const doppelt = naechsterDialog(page, { typ: "alert" });
     await addEntry(page, "zu spät gekommen", 1);
+    expect(await doppelt).toBe("„zu spät gekommen“ ist schon im Katalog.");
     expect((await cat(page)).length).toBe(2);
     // löschen
+    erwarteDialog(page, { typ: "confirm", text: "„Handy im Training“ aus dem Katalog löschen?", mal: 1 });
     await katalog(page).locator(".catr", { hasText: "Handy" }).locator("[data-catdel]").click();
     await expect(katalog(page).locator(".catr")).toHaveCount(1);
     expect((await cat(page)).map((c) => c.reason)).toEqual(["zu spät gekommen"]);

@@ -1,4 +1,4 @@
-const { test, expect, login, teamsOffen } = require("./fixtures");
+const { test, expect, login, teamsOffen, erwarteDialog } = require("./fixtures");
 
 const SPIELER = { email: "spieler@flyingpenguins.test", password: "spieler123" };
 const db = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("__mock_db")).data);
@@ -48,6 +48,7 @@ test.describe("Torhüter", () => {
     await inp.fill("Tobi Keller");
     await inp.blur();
     await expect.poll(async () => (await db(page)).t[1].gk).toEqual(["Tobi Keller"]);
+    erwarteDialog(page, { typ: "confirm", text: "Tobi Keller entfernen?", mal: 1 });
     await page.locator("button[data-rm='1']").last().click(); // letzter Spieler im Team 2 (alphabetisch: Tobi Keller)
     await expect.poll(async () => (await db(page)).t[1].gk).toEqual([]);
   });

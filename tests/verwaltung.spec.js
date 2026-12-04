@@ -1,4 +1,4 @@
-const { test, expect, login, teamsOffen } = require("./fixtures");
+const { test, expect, login, teamsOffen, erwarteDialog } = require("./fixtures");
 
 const ADMIN = { email: "admin@flyingpenguins.test", password: "admin123" };
 const card = (page, k) => page.locator(".card", { has: page.locator(`h3[data-acc=${k}]`) });
@@ -43,7 +43,8 @@ test.describe("Verwaltung durch die Spielleitung", () => {
     await page.click("h3[data-acc=us]");
     await expect(u).not.toHaveClass(/\bcl\b/);
     await expect(u.locator("[data-mdel='u-admin@flyingpenguins.test']")).toHaveCount(0);
-    await u.locator("[data-mdel='u-spieler@flyingpenguins.test']").click(); // Rückfrage wird bestätigt
+    erwarteDialog(page, { typ: "confirm", text: "Benutzer „spieler@flyingpenguins.test“ endgültig löschen?", mal: 1 });
+    await u.locator("[data-mdel='u-spieler@flyingpenguins.test']").click();
     await expect(u).not.toContainText("spieler@flyingpenguins.test");
     await expect(u.locator("h3")).toContainText("· 2");
     expect((await log(page)).find((l) => l.fn == "delete_member").args).toEqual({ uid: "u-spieler@flyingpenguins.test" });

@@ -1,4 +1,4 @@
-const { test, expect, login } = require("./fixtures");
+const { test, expect, login, ruhig } = require("./fixtures");
 
 const SPIELER = { email: "spieler@flyingpenguins.test", password: "spieler123" };
 const db = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("__mock_db")).data);
@@ -25,7 +25,7 @@ test.describe("Alter Stand überschreibt nichts", () => {
     await login(page, SPIELER);
     await page.click("nav [data-tab=train]");
     await card(page, "Meine Trainings").locator("[data-abw]").first().waitFor();
-    await page.waitForTimeout(200);
+    await ruhig(page);
     await fremd(page, `d.m[2].tr[0].r = "Rössli"; d.m[2].tr[1].lead = "Beat Rentsch"`);
 
     await card(page, "Meine Trainings").locator("[data-abw]").first().click();

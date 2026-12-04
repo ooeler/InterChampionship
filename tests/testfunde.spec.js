@@ -1,4 +1,4 @@
-const { test, expect, login } = require("./fixtures");
+const { test, expect, login, naechsterDialog } = require("./fixtures");
 
 const ADMIN = { email: "admin@flyingpenguins.test", password: "admin123" };
 
@@ -69,9 +69,9 @@ test("Abmeldefrist läuft während der Eingabe ab: Grund wird nicht gespeichert"
   const k = await f.getAttribute("data-abk");
   const frist = await page.evaluate((k) => tms(trAt(k).x) - 23 * 36e5, k);
   await page.clock.setFixedTime(new Date(frist + 60000));
-  const msg = page.waitForEvent("dialog");
+  const msg = naechsterDialog(page);
   await f.locator("button").first().click();
-  expect((await msg).message()).toContain("nur bis 23 Stunden");
+  expect(await msg).toContain("nur bis 23 Stunden");
   await expect(f).toHaveCount(0);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("__mock_abs") || "[]"))).toEqual([]);
   expect(await page.evaluate((k) => isOff(trAt(k).x, "Silvan Frey"), k)).toBe(false);

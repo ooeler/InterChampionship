@@ -4,12 +4,14 @@ const ADMIN = { email: "admin@flyingpenguins.test", password: "admin123" };
 const SPIELER = { email: "spieler@flyingpenguins.test", password: "spieler123" };
 
 // Reiter Teams: alle Karten starten zugeklappt, Antippen des Titels klappt auf und wieder zu
-for (const [wer, user] of [["Spielleitung", ADMIN], ["Captain", undefined], ["Spieler", SPIELER]]) {
+for (const [wer, user, rolle] of [["Spielleitung", ADMIN, "admin"], ["Captain", undefined, "captain"], ["Spieler", SPIELER, "player"]]) {
   test(`Teams: alle Karten starten zugeklappt (${wer})`, async ({ page }) => {
     await login(page, user);
     await page.click("nav [data-tab=team]");
     await expect(page.locator("h3[data-acc=tm0]")).toBeVisible();
-    await page.waitForTimeout(300); // nachgeladene Karten (Benutzer, Einladungen) abwarten
+    // nachgeladene Karten abwarten: Rolle vom Server (Einladen nur für Captains/Spielleitung), Benutzerliste der Spielleitung
+    await page.waitForFunction((r) => ROLE == r, rolle);
+    if (rolle == "admin") await expect(page.locator("h3[data-acc=us]")).toBeVisible();
     const cards = page.locator("main > .card");
     const n = await cards.count();
     expect(n).toBeGreaterThan(2);

@@ -1,4 +1,4 @@
-const { test, expect, login, teamsOffen } = require("./fixtures");
+const { test, expect, login, teamsOffen, erwarteDialog } = require("./fixtures");
 
 const ADMIN = { email: "admin@flyingpenguins.test", password: "admin123" };
 const card = (page) => page.locator(".card", { has: page.locator("h3", { hasText: "Mitglied einladen" }) });
@@ -17,7 +17,7 @@ async function createLink(page, player, role) {
 
 async function logout(page) {
   await page.click("#lo"); // Benutzermenü
-    await page.click("[data-lo]");
+  erwarteDialog(page, { typ: "confirm", text: "Abmelden?", mal: 1 }); await page.click("[data-lo]");
 }
 
 test.describe("Mitglieder per Einladungslink einladen", () => {
@@ -33,10 +33,32 @@ test.describe("Mitglieder per Einladungslink einladen", () => {
     await page.click("h3[data-acc=us]"); // standardmässig zugeklappt
     await expect(u.locator(".row", { hasText: "Tobias Keller" })).toBeVisible();
     await expect(c.locator(".row", { hasText: "Tobias Keller" })).toHaveCount(0);
+    erwarteDialog(page, { typ: "confirm", text: "Einladung zurückziehen?", mal: 1 });
     await u.locator(".row", { hasText: "Tobias Keller" }).locator("[data-invdel]").click();
     await expect(u.locator(".row", { hasText: "Tobias Keller" })).toHaveCount(0);
     expect((await calls(page)).find((b) => b.action == "revoke")).toBeTruthy();
     await expect(c.locator(".invk")).toHaveCount(0);
+  });
+
+  test("Einladung teilen: Link über das Teilen-Menü des Geräts", async ({ page }) => {
+    test.skip(test.info().project.name != "desktop", "geräteunabhängig: nur einmal (desktop)");
+    await page.addInitScript(() => Object.defineProperty(navigator, "share", { configurable: true, value: (d) => { window.__geteilt = d; return Promise.resolve() } }));
+    const link = await createLink(page, "Tobias Keller");
+    const c = card(page);
+    await c.locator("[data-invsh]").click();
+    expect(await page.evaluate(() => window.__geteilt)).toEqual({ title: "Einladung", text: "Du bist eingeladen! Hier kannst du dein Konto erstellen:", url: link });
+    // Abbrechen im Teilen-Menü: keine Fehlermeldung, Link bleibt sichtbar
+    await page.evaluate(() => { navigator.share = () => Promise.reject(new DOMException("abgebrochen", "AbortError")) });
+    await c.locator("[data-invsh]").click();
+    await expect(c.locator(".invk input")).toHaveValue(link);
+  });
+
+  test("ohne Teilen-Funktion kein Teilen-Knopf, nur Kopieren", async ({ page }) => {
+    test.skip(test.info().project.name != "desktop", "geräteunabhängig: nur einmal (desktop)");
+    await page.addInitScript(() => Object.defineProperty(navigator, "share", { configurable: true, value: undefined }));
+    await createLink(page, "Tobias Keller");
+    await expect(card(page).locator("[data-invsh]")).toHaveCount(0);
+    await expect(card(page).locator("[data-invcp]")).toBeVisible();
   });
 
   test("Captains laden nur Spieler ein", async ({ page }) => {

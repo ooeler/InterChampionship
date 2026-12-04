@@ -1,4 +1,4 @@
-const { test, expect, login } = require("./fixtures");
+const { test, expect, login, naechsterDialog, erwarteDialog } = require("./fixtures");
 
 const SPIELER = { email: "spieler@flyingpenguins.test", password: "spieler123" };
 const ADMIN = { email: "admin@flyingpenguins.test", password: "admin123" };
@@ -94,9 +94,9 @@ test.describe("Infos im Markdown-Format", () => {
     await page.click("[data-infoe='new']");
     await expect(page.locator("[data-infox]")).toHaveCount(0);
     await page.locator("#infot").fill("Text ohne Titel");
-    const msg = page.waitForEvent("dialog");
+    const msg = naechsterDialog(page);
     await page.click("[data-infos]");
-    expect((await msg).message()).toContain("Titel");
+    expect(await msg).toContain("Titel");
     await page.locator("#infoti").fill("Kasse");
     await page.click("[data-infos]");
     await expect(page.locator("main .card.md:not(#regeln):not(#rollen) h3").last()).toHaveText("Kasse");
@@ -115,7 +115,8 @@ test.describe("Infos im Markdown-Format", () => {
     await expect(sektion(page, "Kasse")).toContainText("Geänderter Text");
 
     await bearbeiten(page, "Kasse");
-    await page.click("[data-infox]"); // Rückfrage wird bestätigt
+    erwarteDialog(page, { typ: "confirm", text: "Abschnitt „Kasse“ löschen?", mal: 1 });
+    await page.click("[data-infox]");
     await expect(page.locator("#toast")).toContainText("Abschnitt gelöscht.");
     await expect(sektion(page, "Kasse")).toHaveCount(0);
     await expect.poll(async () => ((await db(page)) || {}).info).toBeUndefined(); // wieder der Standardtext
@@ -134,7 +135,8 @@ test.describe("Infos im Markdown-Format", () => {
     await page.locator("#infot").fill("Kurz");
     await page.click("[data-infos]");
     await expect(page.locator("main")).not.toContainText("Forfait 0 : 5");
-    await page.click("[data-infor]"); // Rückfrage wird bestätigt
+    erwarteDialog(page, { typ: "confirm", text: "Standardtext wiederherstellen?", mal: 1 });
+    await page.click("[data-infor]");
     await expect(page.locator("main")).toContainText("Forfait 0 : 5");
     await expect.poll(async () => ((await db(page)) || {}).info).toBeUndefined();
   });
@@ -145,13 +147,13 @@ test.describe("Infos im Markdown-Format", () => {
     await infos(page);
     await page.click("[data-infoe='0']");
     await page.locator("#infot").fill("   ");
-    let msg = page.waitForEvent("dialog");
+    let msg = naechsterDialog(page);
     await page.click("[data-infos]");
-    expect((await msg).message()).toContain("nicht leer");
+    expect(await msg).toContain("nicht leer");
     await expect(page.locator("#infot")).toHaveCount(1);
-    msg = page.waitForEvent("dialog");
+    msg = naechsterDialog(page);
     await page.click("[data-infox]");
-    expect((await msg).message()).toContain("nicht leer");
+    expect(await msg).toContain("nicht leer");
     await page.locator("#infot").fill("Text bleibt ohne Titel");
     await page.click("[data-infos]"); // Abschnitt ohne Titel vor dem ersten Titel bleibt erlaubt
     await expect(page.locator("main .card.md:not(#regeln):not(#rollen)")).toContainText("Text bleibt ohne Titel");
@@ -192,6 +194,9 @@ test("Umgesetzter Vorschlag: einmaliger Hinweis und Status in der Liste", async 
   await page.locator("#toast").click();
   await page.reload();
   await expect(page.locator("nav [data-tab=info]")).toBeVisible();
-  await page.waitForTimeout(300);
+  // Die Prüfung auf umgesetzte Vorschläge läuft nach dem Start (setTimeout 0, dann Mock-Antworten als Microtasks):
+  // zwei Durchläufe der Ereignisschleife nach der Anmeldung abwarten, dann darf kein Hinweis da sein
+  await page.waitForFunction(() => !!me);
+  await page.evaluate(() => new Promise((r) => setTimeout(() => setTimeout(r, 0), 0)));
   await expect(page.locator("#toast")).toBeHidden(); // nur einmal
 });
