@@ -44,6 +44,10 @@
     if (neu.evt && typeof neu.evt == "object") { var a = (alt.evt || {}).lead || null; if (!ok(a, neu.evt.lead || null)) put(neu.evt, a) }
   }
   function role() { var s = get(SESS); return s && (USERS[s.user.email] || { role: "player" }).role }
+  // Angemeldete Person (wie auth.uid()). Vorschläge und Einladungen merken sich, wer sie erstellt hat (user_id bzw. by),
+  // daraus ergibt sich "mine" pro Person; Einträge ohne Urheber (von Tests vorgegeben) behalten ihr "mine" (Standard: eigene)
+  function uid() { var s = get(SESS); return s ? s.user.id : null }
+  function mineOf(x, by) { return by ? by == uid() : x.mine !== false }
   // Zusatzrolle Trainer: aus USERS (über set_trainer gesetzt) oder für Tests über __mock_trainer
   function isTrainer() { var s = get(SESS); return !!s && (!!(USERS[s.user.email] || {}).trainer || localStorage.getItem("__mock_trainer") == "1") }
 
@@ -118,7 +122,7 @@
             },
             order: function () {
               var res;
-              if (table == "feedback") res = (get("__mock_feedback") || []).slice().reverse(); // eigene Vorschläge (RLS)
+              if (table == "feedback") res = (get("__mock_feedback") || []).filter(function (x) { return mineOf(x, x.user_id) }).reverse(); // eigene Vorschläge (RLS)
               else if (table == "penalties") res = get(SESS) ? (get(PEN) || []) : []; // alle Mitglieder lesen
               else if (table == "hall_seasons") res = (get(HSE) || []).slice().sort(function (a, b) { return a.season < b.season ? 1 : -1 }); // öffentlich lesbar
               else if (table == "absence_reasons") res = get(SESS) ? (get(ABS) || []).filter(canAbs) : []; // RLS: Person selbst, Captains, Spielleitung
@@ -251,7 +255,7 @@
 
     function rpc(fn, a) {
       if (fn == "public_league") return ok(publicLeague());
-      if (fn == "recent_feedback") return ok(get(SESS) ? (get("__mock_feedback") || []).slice().reverse().slice(0, 10).map(function (x) { return Object.assign({ mine: x.mine !== false }, x) }) : []);
+      if (fn == "recent_feedback") return ok(get(SESS) ? (get("__mock_feedback") || []).slice().reverse().slice(0, 10).map(function (x) { var o = Object.assign({}, x, { mine: mineOf(x, x.user_id) }); delete o.user_id; return o }) : []);
       if (fn == "public_app_points") return ok(get("__mock_act") || []);
       var s = get(SESS);
       if (!s) return fail("JWT expired");
@@ -339,16 +343,16 @@
           if (b.action == "create") {
             if (b.role != "player" && r != "admin") return err("Nur die Spielleitung darf Captains oder Spielleitung einladen.");
             var t = "T" + String(L.length + 1).padStart(42, "x"), exp = new Date(Date.now() + 7 * 864e5).toISOString();
-            L.push({ id: L.length + 1, token: t, role: b.role, player: b.player, mine: true, expires_at: exp }); sv(); return ok({ ok: true, token: t, expires_at: exp });
+            L.push({ id: L.length + 1, token: t, role: b.role, player: b.player, by: uid(), expires_at: exp }); sv(); return ok({ ok: true, token: t, expires_at: exp });
           }
-          if (b.action == "list") return ok({ ok: true, items: L.filter(function (x) { return !x.used }).map(function (x) { return { id: x.id, player: x.player, role: x.role, expires_at: x.expires_at, mine: x.mine } }).reverse() });
-          if (b.action == "revoke") { L = L.filter(function (x) { return x.id != b.id }); sv(); return ok({ ok: true }) }
+          if (b.action == "list") return ok({ ok: true, items: L.filter(function (x) { return !x.used }).map(function (x) { return { id: x.id, player: x.player, role: x.role, expires_at: x.expires_at, mine: mineOf(x, x.by) } }).reverse() });
+          if (b.action == "revoke") { L = L.filter(function (x) { return x.id != b.id || (r != "admin" && !mineOf(x, x.by)) }); sv(); return ok({ ok: true }) } // Captains nur eigene
         }
         if (name == "feedback") {
           // wie supabase-js bei HTTP-Fehlern: data = null, Server-Antwort steckt in error.context (Response)
           if (o.body.title == "zu viele") return Promise.resolve({ data: null, error: { message: "Edge Function returned a non-2xx status code",
             context: { json: function () { return Promise.resolve({ error: "Maximal 5 Vorschläge pro Tag." }) } } } });
-          var fb = get("__mock_feedback") || []; fb.push({ title: o.body.title, status: "neu", created_at: new Date().toISOString() }); set("__mock_feedback", fb);
+          var fb = get("__mock_feedback") || []; fb.push({ title: o.body.title, status: "neu", created_at: new Date().toISOString(), user_id: uid() }); set("__mock_feedback", fb);
           return ok({ queued: true, id: fb.length });
         }
         return ok({ sent: 1 });
