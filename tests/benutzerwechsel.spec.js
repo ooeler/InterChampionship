@@ -1,6 +1,6 @@
 // Benutzerwechsel im selben Tab ohne Neuladen: Nach dem Abmelden darf die nächste Person nichts
 // von der vorherigen sehen (Einladungslink, Einladungsliste, Vorschlagsentwurf, „von dir“-Markierungen).
-const { test, expect, login, teamsOffen } = require("./fixtures");
+const { test, expect, login, teamsOffen, erwarteDialog } = require("./fixtures");
 
 const ADMIN = { email: "admin@flyingpenguins.test", password: "admin123" };
 const CAPTAIN = { email: "captain@flyingpenguins.test", password: "geheim123" };
@@ -27,7 +27,7 @@ async function adminSpuren(page) {
 // Abmelden und über die Login-Maske als andere Person anmelden – ohne page.goto/reload
 async function wechsel(page, user) {
   await page.click("#lo"); // Benutzermenü
-  await page.click("[data-lo]");
+  erwarteDialog(page, { typ: "confirm", text: "Abmelden?", mal: 1 }); await page.click("[data-lo]");
   await expect(page.locator("#li")).toBeVisible();
   await page.click("#li");
   await page.fill("#auth input[name=email]", user.email);

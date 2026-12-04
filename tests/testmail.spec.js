@@ -1,13 +1,13 @@
-const { test, expect, login } = require("./fixtures");
+const { test, expect, login, naechsterDialog } = require("./fixtures");
 
 const ADMIN = { email: "admin@flyingpenguins.test", password: "admin123" };
 
 async function testMail(page) {
   await page.click("nav [data-tab=team]");
   await page.click("h3[data-acc=mt]"); // standardmässig zugeklappt
-  const msg = page.waitForEvent("dialog");
+  const msg = naechsterDialog(page);
   await page.click("[data-tmail]");
-  return (await msg).message();
+  return await msg;
 }
 
 test.describe("Test-Mail (Mail-Einrichtung prüfen)", () => {

@@ -1,4 +1,4 @@
-const { test, expect, login } = require("./fixtures");
+const { test, expect, login, erwarteDialog } = require("./fixtures");
 
 const ADMIN = { email: "admin@flyingpenguins.test", password: "admin123" };
 const SPIELER = { email: "spieler@flyingpenguins.test", password: "spieler123" };
@@ -44,8 +44,7 @@ test.describe("Neuerungen November", () => {
   });
 
   test("Test-Benachrichtigung für die Spielleitung", async ({ page }) => {
-    const alerts = [];
-    page.on("dialog", (d) => alerts.push(d.message()));
+    const alerts = erwarteDialog(page, { typ: "alert" });
     await login(page, ADMIN);
     await page.click("nav [data-tab=team]");
     await page.click("h3[data-acc=mt]");

@@ -1,7 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
-const { test, expect, setup, login } = require("./fixtures");
+const { test, expect, setup, login, erwarteDialog, ruhig } = require("./fixtures");
 
 // Mehrere Benutzer speichern gleichzeitig: alles bleibt erhalten; nur wenn beide dasselbe Feld verschieden
 // geändert haben, wird der zweite gefragt, ob er überschreiben will.
@@ -135,10 +135,8 @@ async function zwei(page, context, antwort = true) {
   await bereit(page);
   const b = await context.newPage();
   await setup(b);
-  b.removeAllListeners("dialog");
-  const fragen = [];
-  b.on("dialog", (d) => { fragen.push(d.message()); return antwort ? d.accept() : d.dismiss() });
-  page.on("dialog", (d) => fragen.push("A: " + d.message()));
+  const fragen = erwarteDialog(b, { typ: "confirm", antwort: antwort ? "accept" : "dismiss" });
+  // A darf nicht nachfragen: ein Dialog auf A liesse den Test scheitern (fixtures.js)
   await b.goto("/");
   await bereit(b);
   return { a: page, b, fragen };
@@ -248,5 +246,65 @@ test.describe("Gleichzeitig speichern", () => {
     expect(fragen).toHaveLength(1);
     expect(fragen[0]).toContain("Restaurant Training 21.10.2026: dein Wert „Sternen“, gespeichert „Rössli“");
     await expect(b.locator("#sync")).toBeHidden();
+  });
+});
+
+// Geräteunabhängige Abläufe der Speicherlogik: laufen nur einmal (Projekt desktop)
+test.describe("Speichern im Hintergrund", () => {
+  test.beforeEach(({}, ti) => test.skip(ti.project.name != "desktop", "geräteunabhängig: nur einmal (desktop)"));
+
+  test("Änderung während des Speicherns: beide Änderungen landen, danach ist nichts mehr offen", async ({ page }) => {
+    await seed(page);
+    await login(page);
+    await bereit(page);
+    await ruhig(page);
+    // Während der Server die erste Änderung entgegennimmt, kommt eine zweite dazu (z. B. weiter getippt)
+    await page.evaluate(() => {
+      const f = sb.from.bind(sb);
+      let einmal = true;
+      sb.from = function (t) {
+        const q = f(t);
+        if (t == "league_state") {
+          const u = q.update;
+          q.update = function (p) {
+            if (einmal) { einmal = false; window.__erst = p.data.m[2].ref; S.m[2].ref = "Bruno"; save() }
+            return u.call(q, p);
+          };
+        }
+        return q;
+      };
+      S.m[2].res = [4, 2];
+      save();
+    });
+    await expect.poll(async () => (await db(page)).m[2].ref).toBe("Bruno");
+    await ruhig(page);
+    expect(await page.evaluate(() => window.__erst)).not.toBe("Bruno"); // die zweite Änderung kam erst nach dem ersten Speichern
+    expect((await db(page)).m[2].res).toEqual([4, 2]);
+    expect(await page.evaluate(() => [S.m[2].res, S.m[2].ref, localStorage.getItem("ic_dirty")])).toEqual([[4, 2], "Bruno", null]);
+    await expect(page.locator("#sync")).toBeHidden();
+  });
+
+  test("Rückfrage wartet, solange die App im Hintergrund ist, und kommt beim Zurückkehren", async ({ page, context }) => {
+    const { a, b, fragen } = await zwei(page, context, true);
+    await bAendert(b, `S.m[2].tr[0].r = "Sternen"`);
+    await aSpeichert(a, `S.m[2].tr[0].r = "Rössli"`, (d) => d.m[2].tr[0].r == "Rössli");
+    // B ist im Hintergrund (anderes Fenster, Bildschirm aus)
+    await b.evaluate(() => {
+      window.__weg = true;
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => window.__weg });
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (window.__weg ? "hidden" : "visible") });
+    });
+    await bSpeichert(b);
+    await expect.poll(() => b.evaluate(() => KWAIT)).toBe(true);
+    await expect(b.locator("#sync")).toBeVisible(); // „Noch nicht gespeichert“
+    expect(fragen).toEqual([]);
+    expect((await db(a)).m[2].tr[0].r).toBe("Rössli");
+    // Zurück im Vordergrund: jetzt kommt die Rückfrage (Ja), danach ist B's Wert gespeichert
+    await b.evaluate(() => { window.__weg = false; document.dispatchEvent(new Event("visibilitychange")) });
+    await expect.poll(async () => (await db(a)).m[2].tr[0].r, { timeout: 10000 }).toBe("Sternen");
+    expect(fragen).toHaveLength(1);
+    expect(fragen[0]).toContain("Restaurant Training 21.10.2026: dein Wert „Sternen“, gespeichert „Rössli“");
+    await expect(b.locator("#sync")).toBeHidden();
+    await expect.poll(() => b.evaluate(() => localStorage.getItem("ic_dirty"))).toBeNull();
   });
 });

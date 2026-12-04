@@ -27,7 +27,7 @@ test.describe("Saison-Effekte", () => {
 
   test("Nur an besonderen Tagen", async ({ page }) => {
     await am(page, "2026-10-30");
-    await page.waitForTimeout(3000);
+    await page.clock.runFor(3000); // Uhr vorspulen: ein Effekt (nach 2,5 s) wäre jetzt da
     await expect(page.locator("#spook")).toHaveCount(0);
   });
 
@@ -57,7 +57,7 @@ test.describe("Saison-Effekte", () => {
     expect(r.sonst).toBe(0);
 
     await am(page, r.aus);
-    await page.waitForTimeout(2500);
+    await page.clock.runFor(2500); // Uhr vorspulen: Schnee (nach 1,5 s) wäre jetzt da
     await expect(page.locator("#snow")).toHaveCount(0);
     await am(page, r.ein);
     await expect(page.locator("#snow i")).toHaveCount(40);
@@ -68,7 +68,7 @@ test.describe("Saison-Effekte", () => {
   test("Reduzierte Bewegung: keine Animationen, die Mütze bleibt", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await am(page, "2026-10-31");
-    await page.waitForTimeout(3000);
+    await page.clock.runFor(3000); // Uhr vorspulen: ein Effekt (nach 2,5 s) wäre jetzt da
     await expect(page.locator("#spook")).toHaveCount(0);
     await am(page, "2026-12-01");
     await expect(page.locator("header .tag.xm")).toHaveCount(1);

@@ -1,6 +1,6 @@
 // Spielleitung: Trainings und Match Days bearbeiten, Trainings einem anderen Monat zuteilen (Teams-Reiter)
 // Der Match Day eines Monats ist immer sein spätester Termin.
-const { test, expect, login, teamsOffen } = require("./fixtures");
+const { test, expect, login, teamsOffen, erwarteDialog, naechsterDialog, ruhig } = require("./fixtures");
 
 const ADMIN = { email: "admin@flyingpenguins.test", password: "admin123" };
 const SPIELER = { email: "spieler@flyingpenguins.test", password: "spieler123" };
@@ -97,13 +97,12 @@ test("Training von Oktober nach November: Daten bleiben, Zählungen wandern mit"
   await expect(block(page, 1).locator(".tmr")).toHaveCount(3);
   await expect(block(page, 1).locator("[data-tmm]")).toHaveCount(3);
   await expect(block(page, 1).locator(".tmr").last()).toContainText("Match Day");
-  let dlg = 0; page.on("dialog", () => dlg++);
   await block(page, 1).locator('[data-tmm="1,1"]').selectOption("2");
   await expect.poll(async () => dates(await db(page), 2)).toEqual(["2026-10-07", "2026-10-21", "2026-10-28", "2026-11-04"]);
   const d = await db(page);
   expect(dates(d, 1)).toEqual(["2026-09-30", "2026-10-14"]);
   expect(d.m[2].tr[0]).toEqual(vorher); // Anwesenheit, Abmeldung, Status, Leitung, Gast, Restaurant, Beginn
-  expect(dlg).toBe(0); // kein Resultat → keine Rückfrage
+  // kein Resultat → keine Rückfrage (ein Dialog liesse den Test scheitern, siehe fixtures.js)
   await expect(block(page, 2).locator(".tmr").first()).toContainText("07.10.2026");
   await expect(block(page, 2).locator(".tmr").last()).toContainText("Match Day");
   await expect(block(page, 2).locator('[data-tmm="2,0"]')).toHaveValue("2");
@@ -127,11 +126,10 @@ test("Training von Oktober nach November: Daten bleiben, Zählungen wandern mit"
   await expect(overview(page).locator(".blk")).toContainText("November-Block: Trainings vom 07.10. bis zum Match Day am 04.11.");
 });
 
-// Dialoge mitschreiben und selbst beantworten (statt der automatischen Zustimmung aus fixtures.js)
+// Dialoge mitschreiben und beantworten (Bestätigen nur bei confirm und answer); spätere Aufrufe übersteuern frühere
 function dialogs(page, answer = () => true) {
   const L = [];
-  page.removeAllListeners("dialog");
-  page.on("dialog", (d) => { L.push(d.type() + ": " + d.message()); return d.type() == "confirm" && answer(d.message()) ? d.accept() : d.dismiss(); });
+  erwarteDialog(page, { antwort: (m, t) => { L.push(t + ": " + m); return t == "confirm" && answer(m) } });
   return L;
 }
 const md = (d, i) => d.m[i].tr[d.m[i].tr.length - 1].d;
@@ -146,7 +144,7 @@ test("Match Day ist immer der späteste Termin: späteres Training zuteilen mach
   await expect.poll(() => L.length).toBe(1);
   expect(L[0]).toContain("confirm: Der Match Day ist immer der späteste Termin eines Monats");
   expect(L[0]).toContain("November: Match Day neu am Mi, 11.11.2026 (bisher Mi, 04.11.2026)");
-  await page.waitForTimeout(600);
+  await ruhig(page);
   expect(await db(page)).toEqual(vorher);
   await expect(block(page, 3).locator('[data-tmm="3,0"]')).toHaveValue("3");
   // Bestätigen: 11.11. gehört zum November und ist dort der Match Day, der 04.11. ein normales Training
@@ -181,7 +179,7 @@ test("Training-Tab: Match Day vor ein Training verschieben – Rückfrage, Abbre
   await put(overview(page).locator("[data-tdt]"), "2026-11-20");
   await expect.poll(() => L.length).toBe(1);
   expect(L[0]).toContain("Dezember: Match Day neu am Mi, 25.11.2026 (bisher Mi, 02.12.2026) – Resultat schon eingetragen");
-  await page.waitForTimeout(600);
+  await ruhig(page);
   expect(await db(page)).toEqual(vorher);
   L = dialogs(page, () => true);
   await page.evaluate(() => { TSEL = "3,3"; render() });
@@ -199,7 +197,7 @@ test("Winter Event wird nie Match Day", async ({ page }) => {
   await put(block(page, 4).locator('[data-tmd="4,1"]'), "2026-12-08");
   await expect.poll(() => L.length).toBe(1);
   expect(L[0]).toContain("alert: Der Winter Event kann nicht Match Day sein");
-  await page.waitForTimeout(600);
+  await ruhig(page);
   expect(await db(page)).toEqual(vorher);
   await expect(block(page, 4).locator('[data-tmd="4,1"]')).toHaveValue("2027-01-06");
 });
@@ -230,7 +228,7 @@ test("Match Day in den nächsten Monat verschieben: dort neuer Match Day, im alt
   await openEditor(page);
   const vorher = await db(page);
   const nov = dates(vorher, 2), dez = dates(vorher, 3), mdNov = vorher.m[2].tr[nov.length - 1];
-  const L = []; page.on("dialog", (d) => L.push(d.message()));
+  const L = erwarteDialog(page, { typ: "confirm" });
   await block(page, 2).locator(`[data-tmm="2,${nov.length - 1}"]`).selectOption("3");
   await expect.poll(async () => dates(await db(page), 2)).toEqual(nov.slice(0, -1));
   const nach = await db(page);
@@ -247,6 +245,8 @@ test("Match Day in einen leeren Monat: wird dort Match Day", async ({ page }) =>
   await seed(page);
   await openEditor(page);
   const nov = dates(await db(page), 2);
+  erwarteDialog(page, { typ: "confirm", text: "Im Oktober ist schon ein Resultat eingetragen", mal: 1 });
+  erwarteDialog(page, { typ: "confirm", text: "Der Match Day ist immer der späteste Termin eines Monats", mal: 1 });
   await block(page, 2).locator(`[data-tmm="2,${nov.length - 1}"]`).selectOption("1");
   await expect.poll(async () => dates(await db(page), 1)).toEqual([nov[nov.length - 1]]);
   await expect(block(page, 1).locator(".tmr").last()).toContainText("Match Day");
@@ -257,18 +257,17 @@ test("Monat mit Resultat: Rückfrage, Abbrechen lässt alles unverändert", asyn
   await openEditor(page);
   await expect(block(page, 1)).toContainText("Resultat eingetragen");
   const vorher = await db(page);
-  page.removeAllListeners("dialog");
-  let msg = "";
-  page.once("dialog", (d) => { msg = d.message(); d.dismiss(); });
+  const frage = naechsterDialog(page, { typ: "confirm", antwort: "dismiss" });
   await block(page, 1).locator('[data-tmm="1,1"]').selectOption("2");
-  await expect.poll(() => msg).toContain("Im Oktober ist schon ein Resultat eingetragen");
+  const msg = await frage;
+  expect(msg).toContain("Im Oktober ist schon ein Resultat eingetragen");
   expect(msg).toContain("von Oktober nach November verschieben?");
   await expect(block(page, 1).locator('[data-tmm="1,1"]')).toHaveValue("1");
-  await page.waitForTimeout(600); // Speichern wäre nach 400 ms erfolgt
+  await ruhig(page); // kein Speichern geplant oder unterwegs
   expect(await db(page)).toEqual(vorher);
   expect(await page.evaluate(() => S.m[1].tr.map((x) => x.d))).toEqual(["2026-09-30", "2026-10-07", "2026-10-14"]);
   // Bestätigen verschiebt
-  page.once("dialog", (d) => d.accept());
+  erwarteDialog(page, { typ: "confirm", text: "Im Oktober ist schon ein Resultat eingetragen", mal: 1 });
   await block(page, 1).locator('[data-tmm="1,1"]').selectOption("2");
   await expect.poll(async () => dates(await db(page), 2)).toEqual(["2026-10-07", "2026-10-21", "2026-10-28", "2026-11-04"]);
 });

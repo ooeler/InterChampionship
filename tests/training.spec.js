@@ -1,4 +1,4 @@
-const { test, expect, login, teamsOffen } = require("./fixtures");
+const { test, expect, login, teamsOffen, naechsterDialog, erwarteDialog, ruhig } = require("./fixtures");
 
 const SPIELER = { email: "spieler@flyingpenguins.test", password: "spieler123" };
 const db = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("__mock_db")).data);
@@ -85,6 +85,7 @@ test.describe("Training-Tab", () => {
     await overview(page).locator("form#abf button.del").click();
     await expect(team(page, "SpVgg Nieder")).toContainText("7 angemeldet · 1 abgemeldet");
     await expect.poll(async () => (await db(page)).m[2].tr[1].ab).toEqual(["Beat Rentsch"]);
+    erwarteDialog(page, { typ: "confirm", text: "Beat Rentsch für das Training vom 28.10.2026 wieder anmelden?", mal: 1 });
     await team(page, "SpVgg Nieder").locator("[data-tp='Beat Rentsch']").click(); // wieder anmelden, ohne Grund
     await expect(team(page, "SpVgg Nieder")).toContainText("8 angemeldet · 0 abgemeldet");
   });
@@ -99,16 +100,13 @@ test.describe("Training-Tab", () => {
     await overview(page).locator("form#abf button.del").click();
     await expect(t).toContainText("7 angemeldet · 1 abgemeldet");
     await expect.poll(async () => (await db(page)).m[2].tr[1].ab).toEqual(["Beat Rentsch"]);
-    page.removeAllListeners("dialog");
-    const fragen = [];
-    page.on("dialog", (d) => { fragen.push(d.message()); d.dismiss() });
+    const fragen = erwarteDialog(page, { typ: "confirm", antwort: "dismiss", mal: 1 });
     await b.click(); // Abbrechen: bleibt abgemeldet
     await expect.poll(() => fragen).toEqual(["Beat Rentsch für das Training vom 28.10.2026 wieder anmelden?"]);
     await expect(t).toContainText("7 angemeldet · 1 abgemeldet");
-    await page.waitForTimeout(600); // ein Speichern hätte nach 400 ms begonnen
+    await ruhig(page); // kein Speichern geplant oder unterwegs
     expect((await db(page)).m[2].tr[1].ab).toEqual(["Beat Rentsch"]);
-    page.removeAllListeners("dialog");
-    page.on("dialog", (d) => d.accept());
+    erwarteDialog(page, { typ: "confirm", text: "wieder anmelden?", mal: 1 });
     await b.click(); // OK: wieder angemeldet
     await expect(t).toContainText("8 angemeldet · 0 abgemeldet");
   });
@@ -116,9 +114,9 @@ test.describe("Training-Tab", () => {
   test("Spieler können andere nicht abmelden", async ({ page }) => {
     await seed(page);
     await openTraining(page, SPIELER);
-    const msg = page.waitForEvent("dialog");
+    const msg = naechsterDialog(page);
     await team(page, "SpVgg Nieder").locator("[data-tp='Beat Rentsch']").click();
-    expect((await msg).message()).toContain("nur die Spieler selbst");
+    expect(await msg).toContain("nur die Spieler selbst");
   });
 
   test("Übersicht pro Training ist nach Mannschaft gruppiert", async ({ page }) => {
@@ -163,7 +161,7 @@ test.describe("Training-Tab", () => {
     await expect(overview(page).locator("input[data-tdt]")).toHaveCount(0);
     await expect(overview(page).locator("[data-tadd]")).toHaveCount(0);
     await page.click("#lo"); // Benutzermenü
-    await page.click("[data-lo]");
+    erwarteDialog(page, { typ: "confirm", text: "Abmelden?", mal: 1 }); await page.click("[data-lo]");
     await openTraining(page);
     await overview(page).locator("input[data-ttm]").fill("19:30");
     await overview(page).locator("input[data-ttm]").blur();
@@ -177,6 +175,7 @@ test.describe("Training-Tab", () => {
     await overview(page).locator("[data-tadd]").click();
     await expect.poll(async () => (await db(page)).m[2].tr.map((x) => x.d)).toEqual(["2026-10-21", "2026-10-28", "2026-10-29", "2026-11-04"]);
     await expect(overview(page).locator(".tch [data-tgo='2,2']")).toHaveClass(/ on/);
+    erwarteDialog(page, { typ: "confirm", text: "Training löschen?", mal: 1 });
     await overview(page).locator("[data-tdel]").click();
     await expect.poll(async () => (await db(page)).m[2].tr.map((x) => x.d)).toEqual(["2026-10-21", "2026-10-28", "2026-11-04"]);
   });
@@ -211,7 +210,8 @@ test.describe("Training-Tab", () => {
     await expect(overview(page).locator("select[data-lead]")).toHaveCount(0); // einteilen nur die Spielleitung
     await expect(overview(page).locator(".tlro")).toContainText("Leitung: Beat Rentsch");
     await expect(mine(page).locator(".row").first()).toContainText("Leitung: Beat Rentsch");
-    await mine(page).locator(".row").first().locator("[data-leadme]").click(); // Übernehmen (Bestätigung)
+    erwarteDialog(page, { typ: "confirm", text: "Beat Rentsch leitet dieses Training. Selbst übernehmen?", mal: 1 });
+    await mine(page).locator(".row").first().locator("[data-leadme]").click(); // Übernehmen
     await expect(mine(page).locator(".row").first()).toContainText("Du leitest das Training");
     await expect(overview(page).locator("select[data-lead='2,2']")).toHaveCount(0); // Match Day: keine Leitung
   });

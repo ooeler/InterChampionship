@@ -1,4 +1,4 @@
-const { test, expect, login, teamsOffen } = require("./fixtures");
+const { test, expect, login, teamsOffen, naechsterDialog, ruhig, erwarteDialog } = require("./fixtures");
 
 const SPIELER = { email: "spieler@flyingpenguins.test", password: "spieler123" };
 const ADMIN = { email: "admin@flyingpenguins.test", password: "admin123" };
@@ -30,10 +30,12 @@ test.describe("Rollen", () => {
     await login(page); // Captain legt die Saison an
     await expect.poll(() => page.evaluate(() => !!localStorage.getItem("__mock_db"))).toBe(true);
     await page.click("#lo"); // Benutzermenü
-    await page.click("[data-lo]");
+    erwarteDialog(page, { typ: "confirm", text: "Abmelden?", mal: 1 }); await page.click("[data-lo]");
     await login(page, SPIELER);
+    const abgelehnt = naechsterDialog(page, { typ: "alert" });
     await page.evaluate(() => { S.t[0].n = "Gehackt"; save() });
-    await page.waitForTimeout(600);
+    expect(await abgelehnt).toBe("Nur Admins und Captains dürfen Teams und Einstellungen ändern. Der aktuelle Stand wird neu geladen.");
+    await ruhig(page);
     const name = await page.evaluate(() => JSON.parse(localStorage.getItem("__mock_db")).data.t[0].n);
     expect(name).toBe("Lochball Legenden");
   });
@@ -57,9 +59,9 @@ test.describe("Benutzer & Spieler-Zuordnung", () => {
     await login(page, ADMIN);
     await page.click("nav [data-tab=team]"); await teamsOffen(page);
     await page.click("h3[data-acc=us]");
-    const msg = page.waitForEvent("dialog");
+    const msg = naechsterDialog(page);
     await page.locator("select[data-mrole='u-admin@flyingpenguins.test']").selectOption("player");
-    expect((await msg).message()).toContain("nicht selbst entziehen");
+    expect(await msg).toContain("nicht selbst entziehen");
     await expect(page.locator("select[data-mrole='u-admin@flyingpenguins.test']")).toHaveValue("admin");
   });
 
@@ -129,6 +131,7 @@ test.describe("Konzept", () => {
     await login(page);
     await page.click("nav [data-tab=spiel]");
     await page.click("[data-sped]"); // Spieltag freigeben
+    erwarteDialog(page, { typ: "confirm", text: "SpVgg Nieder tritt nicht an – Forfait 0 : 5?", mal: 1 });
     await page.click("[data-ff='1']");
     await expect(page.locator(".pill.win")).toHaveText("Sieger: Lochball Legenden");
     expect(await page.evaluate(() => S.m[cur].res)).toEqual([5, 0]);
@@ -184,14 +187,15 @@ test.describe("Social-Media-Bild", () => {
     await page.click("[data-sm]");
     const c = page.locator("#smc");
     await expect(c).toBeVisible();
-    await page.waitForTimeout(300);
-    const px = await page.evaluate(() => {
-      const x = document.getElementById("smc").getContext("2d");
-      return { right: Array.from(x.getImageData(1060, 500, 1, 1).data), band: Array.from(x.getImageData(300, 100, 1, 1).data), sponsor: Array.from(x.getImageData(40, 600, 1, 1).data) };
+    // Gezeichnet wird, sobald die Schrift geladen ist: auf das fertige Bild warten
+    await expect.poll(() => page.evaluate(() => {
+      const x = document.getElementById("smc").getContext("2d"), p = (a, b) => Array.from(x.getImageData(a, b, 1, 1).data).slice(0, 3);
+      return { right: p(1060, 500), band: p(300, 100), sponsor: p(40, 600) };
+    })).toEqual({
+      right: [205, 42, 42], // rote Fläche
+      band: [38, 38, 38], // Fotoband ohne Foto
+      sponsor: [255, 255, 255],
     });
-    expect(px.right.slice(0, 3)).toEqual([205, 42, 42]); // rote Fläche
-    expect(px.band.slice(0, 3)).toEqual([38, 38, 38]);   // Fotoband ohne Foto
-    expect(px.sponsor.slice(0, 3)).toEqual([255, 255, 255]);
 
     await page.setInputFiles("[data-smimg='0']", { name: "a.png", mimeType: "image/png", buffer: require("fs").readFileSync(require("path").join(__dirname, "..", "app", "icon-192.png")) });
     await expect(page.locator("label", { hasText: "✓ Foto 1" })).toBeVisible();
@@ -322,9 +326,10 @@ test.describe("Push-Nachrichten", () => {
     await expect(page.locator("[data-notify]")).toHaveCount(0);
     await page.click("[data-sped]"); // Spieltag freigeben
     await page.click('[data-k=res][data-t="0"][data-d="1"]');
-    const msg = page.waitForEvent("dialog", (d) => d.type() === "alert");
+    erwarteDialog(page, { typ: "confirm", text: "Resultat jetzt per Push an alle melden?", mal: 1 });
+    const msg = naechsterDialog(page, { typ: "alert" });
     await page.click("[data-notify]");
-    expect((await msg).message()).toBe("Push-Nachricht wurde verschickt.");
+    expect(await msg).toBe("Push-Nachricht wurde verschickt.");
     const log = await page.evaluate(() => JSON.parse(localStorage.getItem("__mock_log")));
     expect(log).toContainEqual({ op: "invoke", name: "notify", body: { type: "result", month: 2 } });
     // Resultat wurde vor dem Versand gespeichert
@@ -352,6 +357,28 @@ test.describe("Push-Nachrichten", () => {
     const log = await page.evaluate(() => JSON.parse(localStorage.getItem("__mock_log")));
     const up = log.find((l) => l.table === "push_subscriptions");
     expect(up.row).toMatchObject({ endpoint: "https://push.test/abc", user_id: "u-captain@flyingpenguins.test" });
+  });
+
+  test("Abmelden löscht das Push-Abo dieses Geräts", async ({ page, browserName }, ti) => {
+    test.skip(browserName !== "chromium" || ti.project.name != "desktop", "Web-Push-Stub nur in Chromium; geräteunabhängig: nur einmal (desktop)");
+    await page.addInitScript(() => {
+      window.__abo = [];
+      const sub = { endpoint: "https://push.test/abc", toJSON() { return { endpoint: this.endpoint, keys: { p256dh: "k", auth: "a" } } }, unsubscribe: async () => { window.__abo.push("unsubscribe"); return true } };
+      const reg = { pushManager: { getSubscription: async () => sub, subscribe: async () => sub } };
+      Object.defineProperty(navigator, "serviceWorker", { value: { register: async () => reg, ready: Promise.resolve(reg) } });
+      Object.defineProperty(Notification, "permission", { get: () => "granted" });
+      localStorage.setItem("__mock_vapid", "BElw0d9Vj8C0eJQ0b1n5S8rS9QH0iZ3n2B4kq9pKX7pZ6Y0iN3QnB9uU1c8m2Wl8hYqK7vQyR8hC3f5a4Tz6x1A");
+    });
+    await login(page);
+    await expect.poll(() => page.evaluate(() => PUSH)).toBe(true); // Abo besteht schon auf diesem Gerät
+    erwarteDialog(page, { typ: "confirm", text: "Abmelden?", mal: 1 });
+    await page.click("#lo");
+    await page.click("[data-lo]");
+    await expect(page.locator("#li")).toBeVisible();
+    const log = await page.evaluate(() => JSON.parse(localStorage.getItem("__mock_log")));
+    expect(log).toContainEqual({ op: "delete", table: "push_subscriptions", value: "https://push.test/abc" });
+    expect(await page.evaluate(() => window.__abo)).toEqual(["unsubscribe"]);
+    expect(await page.evaluate(() => localStorage.getItem("__mock_session"))).toBeNull(); // erst danach abgemeldet
   });
 
   test("iPhone ohne Installation bekommt eine Anleitung", async ({ page, browserName }) => {

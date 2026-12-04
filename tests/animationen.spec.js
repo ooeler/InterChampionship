@@ -42,7 +42,7 @@ test.describe("Animationen", () => {
 
   test("An normalen Tagen keine Bälle", async ({ page }) => {
     await login(page);
-    await page.waitForTimeout(3500);
+    await page.clock.runFor(3500); // Uhr vorspulen: ein geplanter Ball (nach 2,5 s) wäre jetzt geflogen
     await expect(page.locator(".ball")).toHaveCount(0);
   });
 
@@ -52,7 +52,7 @@ test.describe("Animationen", () => {
     await login(page);
     await page.click("nav [data-tab=spiel]");
     expect(await page.locator("#app").evaluate((e) => getComputedStyle(e).animationName)).toBe("none");
-    await page.waitForTimeout(3500);
+    await page.clock.runFor(3500); // Uhr vorspulen: ein geplanter Ball (nach 2,5 s) wäre jetzt geflogen
     await expect(page.locator(".ball")).toHaveCount(0);
   });
 });

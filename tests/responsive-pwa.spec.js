@@ -82,4 +82,32 @@ test.describe("PWA", () => {
     expect(cached).toEqual(expect.arrayContaining(["/", "/index.html", "/config.js", "/vendor/supabase.js", "/manifest.webmanifest"]));
     await ctx.close();
   });
+
+  test("Offline-Start: App kommt aus dem Cache des Service Workers", async ({ browser, browserName }, ti) => {
+    test.skip(browserName !== "chromium" || ti.project.name != "desktop", "Service Worker nur in Chromium; geräteunabhängig: nur einmal (desktop)");
+    const ctx = await browser.newContext({ serviceWorkers: "allow" });
+    // Wie in den übrigen Tests: Supabase-Mock statt config.js, keine externen Requests (gilt auch für die Anfragen des Service Workers)
+    await ctx.route("**/config.js", (r) => r.fulfill({ path: require("path").join(__dirname, "mock-supabase.js"), contentType: "application/javascript" }));
+    await ctx.route("**/vendor/supabase.js", (r) => r.fulfill({ body: "", contentType: "application/javascript" }));
+    await ctx.route(/^https:\/\/fonts\.(googleapis|gstatic)\.com\//, (r) => r.abort());
+    const page = await ctx.newPage();
+    await page.goto("/");
+    await expect(page.locator("#sub")).toHaveText("Lochball Legenden vs SpVgg Nieder");
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+    await expect.poll(() => page.evaluate(async () => {
+      const [name] = await caches.keys();
+      return name ? (await (await caches.open(name)).keys()).length : 0;
+    })).toBeGreaterThanOrEqual(20); // App-Dateien beim Installieren gecacht
+
+    // Ohne Netz neu laden: alles kommt aus dem Cache
+    await ctx.unrouteAll({ behavior: "ignoreErrors" });
+    await ctx.setOffline(true);
+    await page.reload();
+    await expect(page.locator("#h1")).toContainText("Herren Inter");
+    await expect(page.locator("#sub")).toHaveText("Lochball Legenden vs SpVgg Nieder");
+    await expect(page.locator("#li")).toBeVisible(); // Anmelden-Knopf: die App läuft, nicht die Fehlerseite des Browsers
+    expect(await page.evaluate(() => typeof window.supabase)).toBe("object"); // auch config.js (hier der Mock) aus dem Cache
+    await ctx.close();
+  });
 });

@@ -1,6 +1,6 @@
 const fs = require("fs");
 const path = require("path");
-const { test, expect, login } = require("./fixtures");
+const { test, expect, login, erwarteDialog } = require("./fixtures");
 
 const SPIELER = { email: "spieler@flyingpenguins.test", password: "spieler123" };
 const ADMIN = { email: "admin@flyingpenguins.test", password: "admin123" };
@@ -72,8 +72,7 @@ test.describe("Fremde Saisondaten", () => {
   });
 
   test("Vom Server abgelehnte Daten: Hinweis und Neuladen statt Endlosschleife", async ({ page }) => {
-    const alerts = [];
-    page.on("dialog", (d) => alerts.push(d.message()));
+    const alerts = erwarteDialog(page, { typ: "alert" });
     await seed(page, "");
     await login(page, SPIELER);
     await page.evaluate(() => {

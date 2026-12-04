@@ -1,4 +1,4 @@
-const { test, expect, login, teamsOffen } = require("./fixtures");
+const { test, expect, login, teamsOffen, ruhig, erwarteDialog, naechsterDialog } = require("./fixtures");
 
 const SPIELER = { email: "spieler@flyingpenguins.test", password: "spieler123" };
 const ADMIN = { email: "admin@flyingpenguins.test", password: "admin123" };
@@ -105,7 +105,9 @@ test.describe("Grund bei Unsicher", () => {
     await expect(f.locator("button").first()).toHaveText("Unsicher melden");
 
     await f.locator("input[name=g]").fill("x");
+    const kurz = naechsterDialog(page, { typ: "alert" });
     await f.locator("button").first().click();
+    expect(await kurz).toBe("Bitte gib einen kurzen Grund an.");
     await expect(f).toBeVisible();
     expect((await db(page)).m[2].tr[1].st).toBeUndefined();
     expect(await reasons(page)).toEqual([]);
@@ -174,7 +176,7 @@ test.describe("Grund bei Unsicher", () => {
     await grund(page, "Evtl. doch zurück");
     await expect(first(page).locator("[data-abw]")).toHaveText("❔ unsicher");
     await expect.poll(async () => (await db(page)).m[2].tr[1].ab || []).toEqual([]);
-    await page.waitForTimeout(200); // kein verspätetes Löschen
+    await ruhig(page); // kein verspätetes Löschen
     expect(await reasons(page)).toMatchObject([{ reason: "Evtl. doch zurück" }]);
 
     await choose(page, "off");
@@ -204,7 +206,9 @@ test.describe("Grund beim Abmelden", () => {
 
     // zu kurz: Dialog, nichts gespeichert
     await f.locator("input[name=g]").fill("x");
+    const kurz = naechsterDialog(page, { typ: "alert" });
     await f.locator("button.del").click();
+    expect(await kurz).toBe("Bitte gib einen kurzen Grund an.");
     await expect(f).toBeVisible();
     expect((await db(page)).m[2].tr[1].ab || []).toEqual([]);
     expect(await reasons(page)).toEqual([]);
@@ -278,7 +282,7 @@ test.describe("Grund beim Abmelden", () => {
     await expect(first(page).locator("[data-abw]")).toHaveText("✗ abgemeldet");
     await expect.poll(async () => (await db(page)).m[2].tr[1].ab).toEqual(["Silvan Frey"]); // gespeichert
     await page.click("#lo"); // Benutzermenü
-    await page.click("[data-lo]");
+    erwarteDialog(page, { typ: "confirm", text: "Abmelden?", mal: 1 }); await page.click("[data-lo]");
     await expect(page.locator("#li")).toBeVisible();
     expect(await page.evaluate(() => sb.from("absence_reasons").select("reason").order("d").then((r) => r.data))).toEqual([]);
 
@@ -308,7 +312,8 @@ test.describe("Grund beim Abmelden", () => {
     expect(await reasons(page)).toMatchObject([{ d: "2026-10-28", player: "Beat Rentsch", reason: "Knie verletzt" }]);
     expect(JSON.stringify(await db(page))).not.toContain("Knie verletzt");
     await expect(overview(page).locator(".abr")).toContainText("Beat Rentsch: Knie verletzt");
-    // wieder anmelden geht ohne Grund und löscht ihn
+    // wieder anmelden geht ohne Grund (nach Rückfrage) und löscht ihn
+    erwarteDialog(page, { typ: "confirm", text: "Beat Rentsch für das Training vom 28.10.2026 wieder anmelden?", mal: 1 });
     await chip.click();
     await expect(chip).not.toContainText("✗");
     await expect.poll(() => reasons(page)).toEqual([]);

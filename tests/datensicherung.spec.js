@@ -1,6 +1,7 @@
-const { test, expect, login, teamsOffen } = require("./fixtures");
+const { test, expect, login, teamsOffen, ruhig, erwarteDialog, naechsterDialog } = require("./fixtures");
 
 const ADMIN = { email: "admin@flyingpenguins.test", password: "admin123" };
+const SPIELER = { email: "spieler@flyingpenguins.test", password: "spieler123" };
 const db = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("__mock_db")));
 
 // Saison-Daten wie sie eine ältere App-Version gespeichert hat (ohne Versionsfeld)
@@ -37,7 +38,7 @@ test.describe("Datenmigration bei Updates", () => {
     await expect(card).toContainText("Neue Version verfügbar");
     await expect(card.locator("[data-reload]")).toBeVisible();
     await page.evaluate(() => { S.t[0].n = "Überschrieben?"; save() });
-    await page.waitForTimeout(700);
+    await ruhig(page); // geplantes Speichern ist gelaufen (und verworfen)
     const d = (await db(page)).data;
     expect(d.t[0].n).toBe("Alte Daten");
     expect(d.zukunft).toBe("neues Feld");
@@ -63,16 +64,35 @@ test.describe("Datensicherung & Rollback", () => {
     await expect(card.locator(".row").first()).toContainText("Änderung");
 
     // Zurück zur manuellen Sicherung
+    erwarteDialog(page, { typ: "confirm", text: "Diese Version wiederherstellen?", mal: 1 });
+    const fertig = naechsterDialog(page, { typ: "alert" });
     await card.locator(".row", { hasText: "manuell" }).locator("[data-restore]").click();
     await expect(page.locator("#sub")).toHaveText("Alte Daten vs SpVgg Nieder");
+    expect(await fertig).toBe("Version wiederhergestellt.");
     expect((await db(page)).data.t[0].n).toBe("Alte Daten");
     await expect(card.locator(".row").first()).toContainText("vor Wiederherstellung");
   });
 
-  test("Captains und Spieler sehen die Datensicherung nicht", async ({ page }) => {
-    await seedOld(page);
-    await login(page);
-    await page.click("nav [data-tab=team]"); await teamsOffen(page);
-    await expect(page.locator(".card", { hasText: "Datensicherung" })).toHaveCount(0);
-  });
+  for (const [wer, user] of [["Captain", undefined], ["Spieler", SPIELER]]) {
+    test(`${wer}: sieht die Datensicherung nicht, Wiederherstellen lehnt der Server ab`, async ({ page }) => {
+      await seedOld(page);
+      await page.evaluate(() => localStorage.setItem("__mock_hist", JSON.stringify([{ id: 1, data: { t: [], m: [] }, reason: "manuell", saved_at: "2026-10-26T10:00:00Z" }])));
+      await login(page, user);
+      await page.click("nav [data-tab=team]"); await teamsOffen(page);
+      await expect(page.locator(".card", { hasText: "Datensicherung" })).toHaveCount(0);
+      await expect(page.locator("[data-snap], [data-restore]")).toHaveCount(0);
+      // Auch ohne Knopf (z. B. alter Stand der Seite oder per Skript): der Server lehnt ab, die App meldet es, nichts ändert sich
+      await ruhig(page);
+      const hist = () => page.evaluate(() => localStorage.getItem("__mock_hist"));
+      const vorher = await db(page), histVorher = await hist();
+      await page.evaluate(() => { const b = document.createElement("button"); b.id = "fremd"; b.dataset.restore = "1"; document.body.append(b) });
+      erwarteDialog(page, { typ: "confirm", text: "Diese Version wiederherstellen?", mal: 1 });
+      const fehler = naechsterDialog(page, { typ: "alert" });
+      await page.click("#fremd");
+      expect(await fehler).toBe("Nur die Spielleitung darf Daten wiederherstellen");
+      await ruhig(page);
+      expect(await db(page)).toEqual(vorher);
+      expect(await hist()).toBe(histVorher); // auch keine Sicherung „vor Wiederherstellung“
+    });
+  }
 });

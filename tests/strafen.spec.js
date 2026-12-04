@@ -1,4 +1,4 @@
-const { test, expect, login } = require("./fixtures");
+const { test, expect, login, erwarteDialog } = require("./fixtures");
 
 const SPIELER = { email: "spieler@flyingpenguins.test", password: "spieler123" };
 const ADMIN = { email: "admin@flyingpenguins.test", password: "admin123" };
@@ -67,6 +67,7 @@ test.describe("Strafen", () => {
     await expect(overview(page).locator("[data-pnpay]")).toHaveText("✓ bezahlt");
     await expect.poll(async () => (await pens(page))[0].paid).toBe(true);
     await expect(board(page)).toContainText("offen CHF 0.00");
+    erwarteDialog(page, { typ: "confirm", text: "Strafe löschen?", mal: 1 });
     await overview(page).locator("[data-pndel]").click();
     await expect(overview(page).locator(".pnr")).toHaveCount(0);
     expect(await pens(page)).toEqual([]);

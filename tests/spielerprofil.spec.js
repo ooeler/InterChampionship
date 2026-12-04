@@ -1,4 +1,4 @@
-const { test, expect, login, teamsOffen } = require("./fixtures");
+const { test, expect, login, teamsOffen, erwarteDialog, naechsterDialog } = require("./fixtures");
 
 const SPIELER = { email: "spieler@flyingpenguins.test", password: "spieler123" };
 const ADMIN = { email: "admin@flyingpenguins.test", password: "admin123" };
@@ -119,10 +119,9 @@ test.describe("Spielerprofil (#103)", () => {
     const f = page.locator("#pwf");
     await f.locator("[name=p1]").fill("neuesPasswort1");
     await f.locator("[name=p2]").fill("anderes");
-    let msg = "";
-    page.on("dialog", (d) => { msg = d.message(); }); // die Fixture bestätigt Dialoge selbst
+    const msg = naechsterDialog(page, { typ: "alert" });
     await f.locator("button").click();
-    await expect.poll(() => msg).toContain("stimmen nicht");
+    expect(await msg).toContain("stimmen nicht");
     await f.locator("[name=p2]").fill("neuesPasswort1");
     await f.locator("button").click();
     await expect(page.locator("#toast")).toContainText("Passwort geändert");
@@ -193,6 +192,7 @@ test.describe("Spielerprofil (#103)", () => {
     await page.click("nav [data-tab=team]"); await teamsOffen(page);
     await page.evaluate(() => S.m.forEach((m, i) => actPts(i, m))); // Monatswertungen laden
     await expect.poll(() => page.evaluate(() => S.m.every((m, i) => m.res[0] == null || m.res[1] == null || AP[i]))).toBe(true);
+    erwarteDialog(page, { typ: "confirm", text: "ins Spielerarchiv übernehmen?", mal: 1 });
     await page.click("[data-arch]");
     await expect(page.locator("#toast")).toContainText("Spielerarchiv");
     const rows = await page.evaluate(() => JSON.parse(localStorage.getItem("__mock_pse")));
@@ -216,8 +216,7 @@ test.describe("Spielerprofil (#103)", () => {
     await seed(page, () => localStorage.setItem("__mock_pse", JSON.stringify([{ season: "23/24", player: "Silvan Frey", team: "Alt", goals: 1, assists: 1, trainings: 1, potm: 0 }])));
     await login(page, ADMIN);
     await page.click("nav [data-tab=team]"); await teamsOffen(page);
-    const msg = [];
-    page.on("dialog", (d) => msg.push(d.message()));
+    const msg = erwarteDialog(page); // Fehlermeldungen (alert) und die Rückfrage vor dem Übernehmen (confirm)
     const up = (o) => page.setInputFiles("[data-pimp]", { name: "archiv.json", mimeType: "application/json", buffer: Buffer.from(typeof o == "string" ? o : JSON.stringify(o)) });
     const rows = () => page.evaluate(() => JSON.parse(localStorage.getItem("__mock_pse")));
 
