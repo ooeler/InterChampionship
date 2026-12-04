@@ -105,6 +105,14 @@ document.addEventListener("touchstart",function(e){x0=null;if(e.touches.length!=
 if(!e.target.closest||!e.target.closest("#app")||(m&&!m.hidden)||t.clientX<24||t.clientX>innerWidth-24||hscroll(e.target))return;x0=t.clientX;y0=t.clientY},{passive:true});
 document.addEventListener("touchend",function(e){if(x0==null)return;var t=e.changedTouches[0],dx=t.clientX-x0,dy=t.clientY-y0;x0=null;if(Math.abs(dx)<70||Math.abs(dx)<Math.abs(dy)*2)return;
 var B=[].slice.call(document.querySelectorAll("#nav [data-tab]")),i=B.findIndex(function(b){return b.dataset.tab==tab}),n=B[i+(dx<0?1:-1)];if(i>=0&&n)n.click()},{passive:true})})();
+// Alles, was zur angemeldeten Person gehört, auf den Anfangszustand: Rollen, vom Server geladene Listen (Mitglieder,
+// Einladungen, Vorschläge, Strafen, Profile …), Entwürfe in Formularen und offene Bearbeitungen.
+// Beim Abmelden und wenn ohne Neuladen eine andere Person angemeldet wird (start), damit nichts der vorherigen sichtbar bleibt.
+function resetUser(){ROLE="player";PLAYER=null;PREV=null;REAL={role:"player",resto:false,strafen:false,trainer:false};TRAINER=false;RESTO=false;STRAF=false;NOTIFY=false;LEADCC=true;
+MEM=null;HIST=null;INVL=null;INVK=null;INVM="";INVD={player:"",role:"player"};FBL=null;FBM=null;FBD={kind:"idee",title:"",text:""};
+PEN=null;PND={p:"",g:"",b:""};CAT=null;CATE=null;ABS=null;TCH=null;ABF=null;ABFW="";ABFS="off";ABFP=null;
+PRF=null;PSE=null;PSH=null;PROF=null;PROFE=false;TED=-1;TERM=false;SPED=-1;HE=null;HLB=null;HLG=null;
+SM=false;SMI=[null,null,null];SMT="HERREN INTER";KANT={};KWAIT=false}
 // Aus der App abmelden: lokale Daten und Rollen zurücksetzen, Push-Abo dieses Geräts entfernen
-function logout(){stop();noRetry();ROLE="player";PLAYER=null;MEM=null;PEN=null;CAT=null;CATE=null;ABS=null;TCH=null;ABF=null;HS=null;HP={};AP={};HE=null;HLB=null;STRAF=false;RESTO=false;REAL={role:"player",resto:false,strafen:false,trainer:false};TRAINER=false;HIST=null;SM=false;tab="rang";try{localStorage.removeItem("ic_state");localStorage.removeItem("ic_base");localStorage.removeItem("ic_dirty")}catch(e){}BASE=null;S=fix(def());var so=function(){sb.auth.signOut()};
-if(PUSH===true)navigator.serviceWorker.ready.then(function(r){return r.pushManager.getSubscription()}).then(function(s){return s&&sb.from("push_subscriptions").delete().eq("endpoint",s.endpoint).then(function(){return s.unsubscribe()})}).then(so,so);else so();PUSH=null;PREV=null}
+function logout(){stop();noRetry();resetUser();HS=null;HP={};AP={};tab="rang";try{localStorage.removeItem("ic_state");localStorage.removeItem("ic_base");localStorage.removeItem("ic_dirty")}catch(e){}BASE=null;S=fix(def());var so=function(){sb.auth.signOut()};
+if(PUSH===true)navigator.serviceWorker.ready.then(function(r){return r.pushManager.getSubscription()}).then(function(s){return s&&sb.from("push_subscriptions").delete().eq("endpoint",s.endpoint).then(function(){return s.unsubscribe()})}).then(so,so);else so();PUSH=null}
