@@ -18,6 +18,16 @@ Ein Pull Request wird nur gemergt, wenn alles grün ist (`auto-merge.yml`):
 | `tests/sicherheit.spec.js` | Content-Security-Policy, blockierter eingeschleuster Code, Prüfung der Bilddaten |
 | **E2E mit echter Datenbank** (`tests-e2e/`) | lokale Supabase mit allen Migrationen: Funktionsrechte und RLS, Zugriffe ohne Login, Rechte von Spielern (Teams, Rollen, Strafen), Einladungslink nur einmal gültig |
 
+Automatisch gemergt wird zudem nur, wenn der Autor des Pull Requests zum Branch passt (Schritt *Art der Änderung bestimmen* in `auto-merge.yml`):
+
+| Branch | Erwarteter Autor |
+|---|---|
+| `fix/abhaengigkeiten-…` | `github-actions[bot]` oder der Bot der GitHub App aus der Repo-Variable `KOMPONENTEN_APP_SLUG` (zusätzlich zur Regelprüfung, siehe unten) |
+| `dependabot/…` | `dependabot[bot]` |
+| alle anderen (`feature/…`, `fix/…`, `ci/…`, `docs/…`, …) | der Besitzer des Repositorys |
+
+Bei einem anderen Autor bleibt der PR offen, es gibt kein Release, und der Lauf weist darauf hin; nach Prüfung wird von Hand gemergt.
+
 **Passwort vergessen** läuft über die Edge Function `passwort` (ohne Login aufrufbar) statt über den Mailversand von Supabase Auth: Die Antwort ist für jede gültige Adresse gleich (`{ ok: true }`), Link und Versand laufen nach der Antwort weiter, damit auch die Antwortzeit nichts über bestehende Konten verrät. Das Ziel des Links kommt nur aus dem Secret `APP_URL`, nie aus der Anfrage. Sperren in `push_log`: eine Anfrage pro Adresse in 10 Minuten und 30 pro Stunde insgesamt; die Adresse steht dort nur als SHA-256, Einträge werden nach einem Tag gelöscht. `tests/sicherheit-statisch.spec.js` prüft, dass nur diese Function ohne Login aufrufbar ist und die Sperren und das feste Link-Ziel behält.
 
 Bei jedem Release prüft `release.yml` zusätzlich die **echte Datenbank**: Keine Funktion darf ohne Login ausführbar sein, jede Tabelle braucht Row Level Security. Sonst bricht das Release ab.

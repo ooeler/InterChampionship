@@ -285,6 +285,10 @@ test("Auto-Merge: Regelprüfung mit Leserechten, Skript vom Basis-Stand, GH_TOKE
   expect(M[3]).toContain("if: steps.kind.outputs.merge == 'true' && steps.kind.outputs.bump != 'none'");
 });
 
+// Erwarteter Autor je Branch (für Tests, die nicht den Autor prüfen)
+const BESITZER = "ooeler";
+const erwarteterAutor = (b) => (b.startsWith("dependabot/") ? "dependabot[bot]" : b.startsWith("fix/abhaengigkeiten-") ? "github-actions[bot]" : BESITZER);
+
 // Das Skript "Art der Änderung bestimmen" mit verschiedenen Branches und Ergebnissen der Regelprüfung
 test("Auto-Merge: Actions-Updates nur bei Regelprüfung ok, ohne Release; hinter main kein Merge", { tag: "@logik" }, () => {
   const { spawnSync } = require("child_process");
@@ -296,7 +300,7 @@ test("Auto-Merge: Actions-Updates nur bei Regelprüfung ok, ohne Release; hinter
   const art = (BRANCH, ECO = "", REGELN = "", K = {}) => {
     const out = path.join(dir, "o" + ++n);
     fs.writeFileSync(out, "");
-    const env = { ...process.env, BRANCH, ECO, REGELN, KOMPONENTEN: K.ergebnis || "", KOMPONENTEN_RELEASE: K.release || "", MANUELL: K.manuell ?? "false", GITHUB_OUTPUT: out };
+    const env = { ...process.env, BRANCH, ECO, REGELN, KOMPONENTEN: K.ergebnis || "", KOMPONENTEN_RELEASE: K.release || "", MANUELL: K.manuell ?? "false", AUTOR: erwarteterAutor(BRANCH), BESITZER, APP_SLUG: "", GITHUB_OUTPUT: out };
     const r = spawnSync("bash", ["-c", skript], { env, encoding: "utf8" });
     if (r.error && r.error.code == "ENOENT" && !process.env.CI) test.skip(true, "bash fehlt");
     expect(r.status, r.stderr).toBe(0);
@@ -335,7 +339,7 @@ test("Auto-Merge: Komponenten-Updates nur bei Regelprüfung ok, Release nur bei 
   const art = (BRANCH, KOMPONENTEN = "", KOMPONENTEN_RELEASE = "", MANUELL = "false", REGELN = "") => {
     const out = path.join(dir, "o" + ++n);
     fs.writeFileSync(out, "");
-    const e = { ...process.env, BRANCH, ECO: "", REGELN, KOMPONENTEN, KOMPONENTEN_RELEASE, GITHUB_OUTPUT: out };
+    const e = { ...process.env, BRANCH, ECO: "", REGELN, KOMPONENTEN, KOMPONENTEN_RELEASE, AUTOR: erwarteterAutor(BRANCH), BESITZER, APP_SLUG: "", GITHUB_OUTPUT: out };
     if (MANUELL !== null) e.MANUELL = MANUELL; else delete e.MANUELL;
     const r = spawnSync("bash", ["-c", skript], { env: e, encoding: "utf8" });
     if (r.error && r.error.code == "ENOENT" && !process.env.CI) test.skip(true, "bash fehlt");
@@ -481,6 +485,66 @@ test("Komponenten-Updates: Push nur für gültige Branches und Commits, mit --fo
       const r = lauf(e);
       expect(r.status, e).not.toBe(0);
       expect(r.log.filter((l) => l.startsWith("git")), e).toEqual([]);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Automatischer Merge nur, wenn der PR-Autor zum Branch passt; sonst kein Merge und kein Release
+test("Auto-Merge: nur erwartete PR-Autoren je Branch", { tag: "@logik" }, () => {
+  const { spawnSync } = require("child_process");
+  const os = require("os");
+  const M = schritte(relJobs("auto-merge.yml").merge);
+  const env = block(M[0], "        env:").join("\n");
+  expect(env).toContain("AUTOR: \${{ github.event.pull_request.user.login }}");
+  expect(env).toContain("BESITZER: \${{ github.repository_owner }}");
+  expect(env).toContain("APP_SLUG: \${{ vars.KOMPONENTEN_APP_SLUG }}");
+  const run = block(M[0], "        run: |");
+  // Werte aus dem Ereignis nur über env, nie direkt im Skript
+  expect(run.join("\n")).not.toContain("\${{");
+  const skript = run.map((l) => l.slice(10)).join("\n");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "autor-"));
+  let n = 0;
+  const art = (BRANCH, AUTOR, x = {}) => {
+    const out = path.join(dir, "o" + ++n);
+    fs.writeFileSync(out, "");
+    const e = { ...process.env, BRANCH, AUTOR, BESITZER, APP_SLUG: "", ECO: "", REGELN: "", KOMPONENTEN: "", KOMPONENTEN_RELEASE: "", MANUELL: "false", GITHUB_OUTPUT: out, ...x };
+    // bash -e wie in GitHub Actions
+    const r = spawnSync("bash", ["-e", "-c", skript], { env: e, encoding: "utf8" });
+    if (r.error && r.error.code == "ENOENT" && !process.env.CI) test.skip(true, "bash fehlt");
+    expect(r.status, r.stderr).toBe(0);
+    const o = Object.fromEntries(fs.readFileSync(out, "utf8").trim().split("\n").map((l) => l.split("=")));
+    return { ...o, hinweis: r.stdout.includes("::notice::PR-Autor ") };
+  };
+  const nein = { bump: "none", merge: "false", hinter: "false", hinweis: true };
+  const K = { KOMPONENTEN: "ok", KOMPONENTEN_RELEASE: "ja" };
+  const NPM = { ECO: "npm_and_yarn" }, ACT = { ECO: "github_actions", REGELN: "ok" };
+  try {
+    // Besitzer: feature/, fix/, ci/, docs/ und sonstige Branches
+    expect(art("feature/x", BESITZER)).toEqual({ bump: "minor", merge: "true", hinter: "false", hinweis: false });
+    expect(art("fix/x", BESITZER)).toEqual({ bump: "patch", merge: "true", hinter: "false", hinweis: false });
+    for (const b of ["ci/x", "docs/x", "sonstwas", "release-x"]) expect(art(b, BESITZER), b).toEqual({ bump: "none", merge: "true", hinter: "false", hinweis: false });
+    for (const b of ["feature/x", "fix/x", "ci/x", "docs/x", "sonstwas"]) {
+      for (const a of ["jemand", "OOELER", "ooeler ", "github-actions[bot]", "dependabot[bot]", "komponenten-app[bot]", ""]) expect(art(b, a, { APP_SLUG: "komponenten-app" }), `${b} ${a}`).toEqual(nein);
+    }
+    expect(art("feature/x", "", { BESITZER: "" })).toEqual(nein); // ohne Besitzer nie
+    // Komponenten-Updates: Workflow oder genau der Bot der App, zusätzlich Regelprüfung
+    const P = "fix/abhaengigkeiten-2026-11-16";
+    expect(art(P, "github-actions[bot]", K)).toEqual({ bump: "patch", merge: "true", hinter: "false", hinweis: false });
+    expect(art(P, "komponenten-app[bot]", { ...K, APP_SLUG: "komponenten-app" })).toEqual({ bump: "patch", merge: "true", hinter: "false", hinweis: false });
+    expect(art(P, "github-actions[bot]", { KOMPONENTEN: "abgelehnt" }).merge).toBe("false"); // Regelprüfung gilt weiter
+    expect(art(P, "komponenten-app[bot]", { ...K, APP_SLUG: "andere-app" })).toEqual(nein);
+    expect(art(P, "[bot]", { ...K, APP_SLUG: "" })).toEqual(nein); // leerer Slug
+    for (const s of ["Evil App", "a[bot]", "-x", "x-", "a".repeat(36)]) expect(art(P, `${s}[bot]`, { ...K, APP_SLUG: s }), s).toEqual(nein);
+    for (const a of [BESITZER, "dependabot[bot]", "jemand", ""]) expect(art(P, a, { ...K, APP_SLUG: "komponenten-app" }), a).toEqual(nein);
+    expect(art("fix/abhaengigkeiten-major-2026-11-16", BESITZER, K)).toEqual(nein);
+    // Dependabot: nur dependabot[bot]
+    expect(art("dependabot/npm_and_yarn/x", "dependabot[bot]", NPM)).toEqual({ bump: "patch", merge: "true", hinter: "false", hinweis: false });
+    expect(art("dependabot/github_actions/x", "dependabot[bot]", ACT)).toEqual({ bump: "none", merge: "true", hinter: "false", hinweis: false });
+    for (const a of [BESITZER, "github-actions[bot]", "jemand", ""]) {
+      expect(art("dependabot/npm_and_yarn/x", a, NPM), a).toEqual(nein);
+      expect(art("dependabot/github_actions/x", a, { ...ACT, REGELN: "hinter-main" }), a).toEqual(nein); // auch kein Hinweis-Kommentar
     }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
