@@ -18,6 +18,9 @@
 #                                 rot bei Abweichung → Job test rot → kein automatischer Merge (zusätzlich Regel 7 in
 #                                 scripts/komponenten-updates.mjs). Die Pflicht-Prüfungen bleiben grün: Merge von Hand möglich.
 # Entwürfe (Draft) und Pull Requests aus Forks werden nie automatisch gemergt.
+# PR-Autor je Branch: fix/abhaengigkeiten-… nur vom Workflow (github-actions[bot] oder Bot der GitHub App aus KOMPONENTEN_APP_SLUG),
+#                                 dependabot/… nur von dependabot[bot], alle anderen Branches nur vom Besitzer des Repositorys.
+#                                 Sonst kein automatischer Merge und kein Release (Hinweis im Lauf, Merge von Hand).
 # Lieferkette: Fremde Actions laufen ohne Schreib-Token und ohne Secrets (dependabot/fetch-metadata in eigenem Job mit Leserechten,
 # GH_TOKEN nur in den eigenen Schritten, die ihn brauchen). Die Regelprüfung läuft nur mit Leserechten und mit dem Skript vom
 # Basis-Stand, nicht aus dem PR. Release-Tags v* sind per Ruleset geschützt (siehe SECURITY.md).
@@ -140,29 +143,47 @@ jobs:
           KOMPONENTEN: ${{ needs.regeln.outputs.komponenten }}
           KOMPONENTEN_RELEASE: ${{ needs.regeln.outputs.komponenten_release }}
           MANUELL: ${{ contains(github.event.pull_request.labels.*.name, 'manuell-pruefen') }}
+          AUTOR: ${{ github.event.pull_request.user.login }}
+          BESITZER: ${{ github.repository_owner }}
+          APP_SLUG: ${{ vars.KOMPONENTEN_APP_SLUG }} # Bot der GitHub App (nur dieser, gleiche Prüfung wie in komponenten-updates.yml)
         run: |
           bump=none; merge=true; hinter=false
+          # Erwartete Autoren je Branch (SECURITY.md): Komponenten-Updates vom Workflow (github-actions[bot] oder genau der Bot
+          # der GitHub App aus KOMPONENTEN_APP_SLUG), Dependabot-Branches von dependabot[bot], alle anderen vom Besitzer.
+          # Passt der Autor nicht, wird nicht gemergt und es gibt kein Release.
+          app_bot=""
+          if [[ "$APP_SLUG" =~ ^[a-z0-9]([a-z0-9-]{0,32}[a-z0-9])?$ ]]; then app_bot="${APP_SLUG}[bot]"; fi
+          autor_ok=false
           case "$BRANCH" in
-            fix/abhaengigkeiten-*)
-              # Komponenten-Updates: Major (Branch oder Label manuell-pruefen) nie automatisch, sonst nur bei Regelprüfung ok
-              if [ "${BRANCH#fix/abhaengigkeiten-major-}" != "$BRANCH" ] || [ "$MANUELL" != "false" ]; then
-                merge=false; echo "::notice::Major-Update – wird nicht automatisch gemergt. Freigabe: Actions → Komponenten prüfen → Run workflow mit major_freigeben."
-              elif [ "$KOMPONENTEN" = "ok" ]; then
-                if [ "$KOMPONENTEN_RELEASE" = "ja" ]; then bump=patch; fi
-              else merge=false; echo "::notice::Komponenten-Update wird nicht automatisch gemergt (Regelprüfung: ${KOMPONENTEN:-keine}) – Grund im Job regeln."; fi ;;
-            feature/*) bump=minor ;;
-            fix/*)     bump=patch ;;
-            dependabot/*)
-              # npm-Sicherheitsupdates mit Patch-Release; Actions-Updates nur nach bestandener Regelprüfung (Job regeln), ohne Release
-              if [ "$ECO" = "npm_and_yarn" ]; then bump=patch
-              elif [ "$ECO" = "github_actions" ] && [ "$REGELN" = "ok" ]; then bump=none
-              elif [ "$ECO" = "github_actions" ] && [ "$REGELN" = "hinter-main" ]; then
-                merge=false; hinter=true
-                echo "::notice::Actions-Update erfüllt alle Regeln, liegt aber hinter main – Merge erst nach einem Rebase durch Dependabot (siehe SECURITY.md)."
-              else merge=false; echo "::notice::Dependabot-Update ($ECO) wird nicht automatisch gemergt (Regelprüfung: ${REGELN:-keine}) – bitte prüfen und von Hand mergen."; fi ;;
+            fix/abhaengigkeiten-*) if [ "$AUTOR" = "github-actions[bot]" ] || { [ -n "$app_bot" ] && [ "$AUTOR" = "$app_bot" ]; }; then autor_ok=true; fi ;;
+            dependabot/*) if [ "$AUTOR" = "dependabot[bot]" ]; then autor_ok=true; fi ;;
+            *) if [ -n "$BESITZER" ] && [ "$AUTOR" = "$BESITZER" ]; then autor_ok=true; fi ;;
           esac
+          if [ "$autor_ok" != true ]; then
+            merge=false; echo "::notice::PR-Autor ${AUTOR:-unbekannt} ist für diesen Branch nicht für den automatischen Merge vorgesehen – bitte prüfen und von Hand mergen."
+          else
+            case "$BRANCH" in
+              fix/abhaengigkeiten-*)
+                # Komponenten-Updates: Major (Branch oder Label manuell-pruefen) nie automatisch, sonst nur bei Regelprüfung ok
+                if [ "${BRANCH#fix/abhaengigkeiten-major-}" != "$BRANCH" ] || [ "$MANUELL" != "false" ]; then
+                  merge=false; echo "::notice::Major-Update – wird nicht automatisch gemergt. Freigabe: Actions → Komponenten prüfen → Run workflow mit major_freigeben."
+                elif [ "$KOMPONENTEN" = "ok" ]; then
+                  if [ "$KOMPONENTEN_RELEASE" = "ja" ]; then bump=patch; fi
+                else merge=false; echo "::notice::Komponenten-Update wird nicht automatisch gemergt (Regelprüfung: ${KOMPONENTEN:-keine}) – Grund im Job regeln."; fi ;;
+              feature/*) bump=minor ;;
+              fix/*)     bump=patch ;;
+              dependabot/*)
+                # npm-Sicherheitsupdates mit Patch-Release; Actions-Updates nur nach bestandener Regelprüfung (Job regeln), ohne Release
+                if [ "$ECO" = "npm_and_yarn" ]; then bump=patch
+                elif [ "$ECO" = "github_actions" ] && [ "$REGELN" = "ok" ]; then bump=none
+                elif [ "$ECO" = "github_actions" ] && [ "$REGELN" = "hinter-main" ]; then
+                  merge=false; hinter=true
+                  echo "::notice::Actions-Update erfüllt alle Regeln, liegt aber hinter main – Merge erst nach einem Rebase durch Dependabot (siehe SECURITY.md)."
+                else merge=false; echo "::notice::Dependabot-Update ($ECO) wird nicht automatisch gemergt (Regelprüfung: ${REGELN:-keine}) – bitte prüfen und von Hand mergen."; fi ;;
+            esac
+          fi
           echo "bump=$bump" >> "$GITHUB_OUTPUT"; echo "merge=$merge" >> "$GITHUB_OUTPUT"; echo "hinter=$hinter" >> "$GITHUB_OUTPUT"
-          echo "Branch $BRANCH → merge=$merge, release=$bump"
+          echo "Branch $BRANCH, Autor $AUTOR → merge=$merge, release=$bump"
 
       - name: Mergen
         if: steps.kind.outputs.merge == 'true'
