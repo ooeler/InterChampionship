@@ -6,7 +6,7 @@
 // Ziel des Links nur aus dem Secret APP_URL, nie aus der Anfrage.
 // Sperren (Tabelle push_log, Adresse nur als SHA-256): 1 Anfrage pro Adresse in 10 Min., 30 Anfragen pro Stunde insgesamt.
 // Fehler: 400 ungültige Adresse, 429 zu viele Anfragen, 503 Mailversand nicht eingerichtet.
-import { createClient } from "npm:@supabase/supabase-js@2.119.2";
+import { createClient } from "npm:@supabase/supabase-js@2.120.0";
 import { mailReady, sendMail, MAIL_MISSING } from "../_shared/mailer.ts";
 import { appUrl, checkEmail, emailHash, limitReached, rateKeys, resetMail, unknownUser, MSG_FEHLER, MSG_LIMIT } from "./logic.mjs";
 
