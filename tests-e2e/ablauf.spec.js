@@ -261,11 +261,12 @@ test("Spieler darf Teams, Rollen und Strafen nicht ändern (serverseitig)", asyn
   expect((await state()).info).toBeUndefined();
 });
 
-test("Strafenkasse: Spieler und Captains sehen kein Kassenbuch, buchen nichts und markieren nichts als bezahlt (serverseitig)", async () => {
+test("Strafenkasse: Spieler und Captains sehen den Kassenstand, aber kein Kassenbuch, buchen nichts und markieren nichts als bezahlt (serverseitig)", async () => {
   const anon = await rest("/rest/v1/cash_entries?select=id", { key: ANON });
   expect(anon.status).not.toBe(200);
   const k = await rest("/rest/v1/cash_entries", { method: "POST", body: { kind: "ein", amount: 50, note: "Startbestand" } });
   expect(k.status).toBe(201);
+  expect((await rest("/rest/v1/cash_entries", { method: "POST", body: { kind: "aus", amount: 12.35, note: "Kreide" } })).status).toBe(201);
   const p = await rest("/rest/v1/penalties", { method: "POST", body: [{ d: "2026-10-21", player: "Tobias Keller", reason: "e2e offen", amount: 5, paid: false, paid_on: null }, { d: "2026-10-21", player: "Tobias Keller", reason: "e2e bezahlt", amount: 7, paid: true, paid_on: "2026-10-22" }] });
   expect(p.status).toBe(201);
   const [offen, bezahlt] = p.data.map((x) => x.id);
@@ -277,13 +278,28 @@ test("Strafenkasse: Spieler und Captains sehen kein Kassenbuch, buchen nichts un
     offen: (await sb.from("penalties").update({ paid: false }).eq("id", bezahlt)).error?.message ?? "ok",
     loeschen: (await sb.from("penalties").delete().eq("id", bezahlt)).error?.message ?? "ok",
     kasse: (await sb.rpc("can_cash")).data,
+    stand: await sb.rpc("cash_balance"),
   }), [offen, bezahlt]);
+  // Kassenstand = bezahlte Geldstrafen + Einzahlungen − Auszahlungen, nachgerechnet am Server vorbei (Rappen)
+  const rp = (L) => L.reduce((t, x) => t + Math.round(x.amount * 100), 0);
+  const erwartet = async () => {
+    const b = rp((await rest("/rest/v1/penalties?select=amount&paid=is.true&item=is.null")).data);
+    const e = rp((await rest("/rest/v1/cash_entries?select=amount&kind=eq.ein")).data), a = rp((await rest("/rest/v1/cash_entries?select=amount&kind=eq.aus")).data);
+    return { bezahlt: b / 100, ein: e / 100, aus: a / 100, stand: (b + e - a) / 100 };
+  };
+  // ohne Login nicht aufrufbar
+  expect((await rest("/rest/v1/rpc/cash_balance", { key: ANON, method: "POST", body: {} })).status).not.toBe(200);
   const pruefen = async () => {
     const r = await versuche();
+    // den Kassenstand (nur Summen) sehen alle Mitglieder, das Kassenbuch nicht
+    expect(r.stand.error).toBeNull();
+    expect(r.stand.data).toEqual(await erwartet());
+    expect(r.stand.data.ein).toBe(50);
+    expect(r.stand.data.bezahlt).toBeGreaterThanOrEqual(7);
     expect(r.lesen).toEqual([]);
     expect(r.buchen).toContain("row-level security");
     expect(r.kasse).toBe(false);
-    expect((await rest("/rest/v1/cash_entries?select=note")).data).toEqual([{ note: "Startbestand" }]);
+    expect((await rest("/rest/v1/cash_entries?select=note&order=id")).data).toEqual([{ note: "Startbestand" }, { note: "Kreide" }]);
     expect((await rest("/rest/v1/penalties?select=id,paid,paid_on&reason=like.e2e*&order=id")).data).toEqual([{ id: offen, paid: false, paid_on: null }, { id: bezahlt, paid: true, paid_on: "2026-10-22" }]);
   };
   try {
@@ -372,6 +388,10 @@ test("Konto ohne Einladung wird kein Mitglied und sieht keine geschützten Daten
     const als = (p) => fetch(URL + p, { headers: { apikey: ANON, Authorization: "Bearer " + t.access_token } }).then((r) => r.json());
     expect(await als("/rest/v1/league_state?select=id")).toEqual([]);
     expect(await als("/rest/v1/members?select=email")).toEqual([]);
+    // Kassenstand nur für Mitglieder
+    const kb = await fetch(URL + "/rest/v1/rpc/cash_balance", { method: "POST", headers: { apikey: ANON, Authorization: "Bearer " + t.access_token, "Content-Type": "application/json" }, body: "{}" });
+    expect(kb.status).not.toBe(200);
+    expect(await kb.text()).toContain("Nur für Mitglieder");
   } finally {
     await rest("/auth/v1/admin/users/" + u.data.id, { method: "DELETE" });
   }
@@ -497,6 +517,13 @@ test("Strafenchef markiert als bezahlt (Datum vom Server) und führt das Kassenb
   await admin.click("nav [data-tab=kasse]");
   await expect(admin.locator("#kbuch")).toContainText("Spende Sponsor");
   await expect(admin.locator("#kasse [data-ksum=k]")).toHaveText("CHF 25.00");
+  // Spieleransicht: derselbe Kassenstand vom Server (cash_balance), ohne Kassenbuch
+  await admin.locator("[data-view=player]").click();
+  await expect(admin.locator("#kbuch")).toHaveCount(0);
+  await expect(admin.locator("#kasse [data-ksum=k]")).toHaveText("CHF 25.00");
+  await expect(admin.locator("#kasse [data-ksum=e]")).toHaveText("+ CHF 20.00");
+  await admin.locator("[data-view=admin]").click();
+  await expect(admin.locator("#kbuch")).toBeVisible();
 });
 
 test("Rolle Trainer: nur die Spielleitung vergibt sie, nur Trainer schalten ihre Kopie (serverseitig)", async () => {
