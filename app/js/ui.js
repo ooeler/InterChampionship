@@ -63,7 +63,7 @@ if(D.invp!=null){INVD.player=D.invp;render();var nf=document.getElementById("inv
 if(D.hgo!=null){var hk="hs"+D.hgo;ACC[hk]=true;render();var ht=document.querySelector('#app h3[data-acc="'+hk+'"]');if(ht)ht.scrollIntoView({behavior:calm()?"auto":"smooth",block:"start"});return}
 if(D.hlb!=null){HLB=D.hlb||null}else if(D.hse!=null){HE=D.hse||null;HLG=null;render();scrollTo(0,0);return}else if(D.hsd){if(!confirm("Saison "+D.hsd+" mit allen Fotos löschen?"))return;sb.from("hall_seasons").delete().eq("season",D.hsd).then(function(r){if(r.error)alert(r.error.message);HS=null;delete HP[D.hsd];render()});return}else if(D.hpd){if(!confirm("Foto löschen?"))return;sb.from("hall_photos").delete().eq("id",+D.hpd).then(function(r){if(r.error)alert(r.error.message);HP[D.hsn]=null;render()});return}else if(D.infoe!=null){IE=D.infoe==""?null:D.infoe=="new"?"new":+D.infoe;INFOD=IE==null||IE=="new"?{t:"",b:""}:infoSecs(S.info||INFO_MD)[IE]}else if(D.infos){var iL=infoSecs(S.info||INFO_MD),iT=INFOD.t.trim(),iB=INFOD.b.trim();ACC["inf:"+iT]=true;if(!iT&&!iB){alert("Der Abschnitt darf nicht leer sein.");return}if(!iT&&(IE=="new"||iL[IE].t)){alert("Bitte gib dem Abschnitt einen Titel.");return}if(IE=="new")iL.push({t:iT,b:iB});else iL[IE]={t:iT,b:iB};infoSet(iL,"Infos gespeichert.")}else if(D.infom){var mL=infoSecs(S.info||INFO_MD),mI=IE+ +D.infom,mS=mL[IE];mL[IE]=mL[mI];mL[mI]=mS;infoSet(mL,"Reihenfolge gespeichert.");IE=mI}else if(D.infox){var xL=infoSecs(S.info||INFO_MD);if(xL.length<2){alert("Die Infos dürfen nicht leer sein.");return}if(!confirm("Abschnitt „"+(xL[IE].t||"ohne Titel")+"“ löschen?"))return;xL.splice(IE,1);infoSet(xL,"Abschnitt gelöscht.")}else if(D.infor){if(!confirm("Eigenen Text verwerfen und den Standardtext wiederherstellen?"))return;delete S.info;IE=null;save()}else
 if(D.recap){recapShare(+D.recap);return}
-if(D.view!=null){VIEW=D.view=="player"?"player":"";try{VIEW?localStorage.setItem("ic_view",VIEW):localStorage.removeItem("ic_view")}catch(e){}applyRole();render();scrollTo(0,0);return}
+if(D.view!=null){VIEW=D.view=="player"?"player":"";KBAL=null;CASH=null;try{VIEW?localStorage.setItem("ic_view",VIEW):localStorage.removeItem("ic_view")}catch(e){}applyRole();render();scrollTo(0,0);return}
 if(D.mdel){var du=(MEM||[]).filter(function(x){return x.user_id==D.mdel})[0];if(!du||!confirm("Benutzer „"+du.email+"“ endgültig löschen?\n\nDas Konto wird entfernt und kann sich nicht mehr anmelden. Spieler, Statistik und Strafen bleiben erhalten."))return;d.disabled=true;sb.rpc("delete_member",{uid:D.mdel}).then(function(r){if(r.error){d.disabled=false;alert(r.error.message);return}MEM=null;render()});return}
 if(D.um){umTog();return}
 if(D.myprof){umTog(false);PROF=PLAYER||null;PROFE=true;loadProf();render();return}
@@ -71,7 +71,7 @@ if(D.lo){umTog(false);PROF=null;PROFE=false;if(!confirm("Abmelden?"))return;if(!
 // Offene Änderung zuerst speichern; klappt das nicht, nachfragen statt sie still zu verwerfen
 clearTimeout(tm);tm=null;push().then(null,function(){}).then(function(){if(isDirty()&&!confirm("Es gibt ungespeicherte Änderungen, die gerade nicht gespeichert werden konnten (z. B. keine Verbindung).\n\nTrotzdem abmelden? Die Änderungen gehen dann verloren."))return;logout()});return}
 if(D.sm){SM=!SM}
-else if(D.tab){SPED=-1;TED=-1;PROF=null;if(D.tab=="train"&&tab!="train")ABS=null;if(D.tab=="kasse"&&tab!="kasse"){PEN=null;CASH=null;CAT=null}if(D.tab=="hall"&&tab!="hall"){HS=null;HP={};HLB=null}tab=D.tab;scrollTo(0,0)}else if(D.c){cur=+D.c;SPED=-1;ot=nxt(S.m[cur])}
+else if(D.tab){SPED=-1;TED=-1;PROF=null;if(D.tab=="train"&&tab!="train"){ABS=null;PEN=null}if(D.tab=="kasse"&&tab!="kasse"){PEN=null;CASH=null;CAT=null;KBAL=null}if(D.tab=="hall"&&tab!="hall"){HS=null;HP={};HLB=null}tab=D.tab;scrollTo(0,0)}else if(D.c){cur=+D.c;SPED=-1;ot=nxt(S.m[cur])}
 else if(D.ot!=null){ot=ot===+D.ot?-1:+D.ot}
 else if(D.ab!=null){var ab=S.m[cur].tr[+D.ab].p,q=ab.indexOf(D.p);q<0?ab.push(D.p):ab.splice(q,1);save()}
 else if(D.dtr!=null){if(confirm("Training löschen?")){S.m[cur].tr.splice(+D.dtr,1);ot=-1;save()}}
@@ -110,7 +110,7 @@ var B=[].slice.call(document.querySelectorAll("#nav [data-tab]")),i=B.findIndex(
 // Beim Abmelden und wenn ohne Neuladen eine andere Person angemeldet wird (start), damit nichts der vorherigen sichtbar bleibt.
 function resetUser(){ROLE="player";PLAYER=null;PREV=null;REAL={role:"player",resto:false,strafen:false,trainer:false};TRAINER=false;RESTO=false;STRAF=false;NOTIFY=false;LEADCC=true;
 MEM=null;HIST=null;INVL=null;INVK=null;INVM="";INVD={player:"",role:"player"};FBL=null;FBM=null;FBD={kind:"idee",title:"",text:""};
-PEN=null;PND={p:"",g:"",b:""};PFL="o";CASH=null;CBD={k:"ein",a:"",n:""};CAT=null;CATE=null;ABS=null;TCH=null;ABF=null;ABFW="";ABFS="off";ABFP=null;
+PEN=null;PND={p:"",g:"",b:""};PFL="o";CASH=null;KBAL=null;CBD={k:"ein",a:"",n:""};CAT=null;CATE=null;ABS=null;TCH=null;ABF=null;ABFW="";ABFS="off";ABFP=null;
 PRF=null;PSE=null;PSH=null;PROF=null;PROFE=false;TED=-1;TERM=false;SPED=-1;HE=null;HLB=null;HLG=null;
 SM=false;SMI=[null,null,null];SMT="HERREN INTER";KANT={};KWAIT=false}
 // Aus der App abmelden: lokale Daten und Rollen zurücksetzen, Push-Abo dieses Geräts entfernen

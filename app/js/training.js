@@ -1,4 +1,4 @@
-// Training: Leitung, An-/Abmeldung, Übersichten, Restaurant, Strafenkasse (Strafen, Kassenbuch)
+// Training: Leitung, An-/Abmeldung, Übersichten (inkl. Strafen des Trainings), Restaurant, Strafenkasse (Strafen, Kassenbuch)
 // Trainingsleitung: jedes Training ausser dem Match Day leitet ein Spieler. Einteilen kann nur die Spielleitung;
 // alle anderen tragen unter „Meine Trainings“ nur sich selbst ein („Ich leite“/„Übernehmen“) oder wieder aus (der Server prüft das auch, keep_leads)
 // Torhüter sind pro Team markiert (t.gk), Gastspieler pro Training (x.gs = [{n, gk}])
@@ -144,7 +144,7 @@ return '<div class="sk"><div class="kv tsh"><b class="'+(t?"tb":"ta")+'">'+(S.t[
 +'<div class="sp">Angemeldet</div><div class="pt">'+(on.map(chip).join("")||'<span class="sp">–</span>')+'</div>'+on.filter(function(p){return stOf(x,p)=="u"}).map(why("❔ ")).join("")+on.filter(function(p){return stOf(x,p)=="v"}).map(why("⏰ ")).join("")
 +(off.length?'<div class="sp">Abgemeldet</div><div class="pt">'+off.map(chip).join("")+'</div>'+off.map(why("")).join(""):'')+(go?'<button class="add" data-allc="'+t+'">Alle Angemeldeten von '+esc(S.t[t].n)+' bestätigen</button>':'')+'</div>'}).join("");
 if(ABF==k&&ABFW=="ov")h+=abForm(k);
-h+=guestField(x);
+h+=guestField(x);if(!r.xe)h+=penTr(x);
 h+=r.xe?'<div class="sp" style="margin-top:6px">Der Sommer Event zählt nicht zur Anwesenheit und braucht keine Leitung.</div>':go?'<div class="sp" style="margin-top:6px">Tippe auf einen Namen, um die Anwesenheit zu bestätigen. Nur bestätigte Anwesenheit zählt.</div>'
 :'<div class="sp" style="margin-top:6px">Anwesenheit bestätigen ist ab 6 Stunden vor Trainingsbeginn ('+wd(x.d)+', '+tstart(x)+') möglich.'+(edit?' Als '+(ROLE=="admin"?"Spielleitung":"Captain")+' kannst du Spieler hier an- und abmelden.':'')+'</div>';
 if(edit&&!r.xe)h+='<div class="sk"><div class="sp" style="margin-bottom:4px">Datum &amp; Beginn'+(r.md?' (Match Day)':'')+'</div><div class="two"><input class="t" type="date" data-tdt="1" value="'+x.d+'" aria-label="Datum"><input class="t" type="time" data-ttm="1" value="'+tstart(x)+'" aria-label="Beginn"></div>'+'</div><button class="add" data-tadd="1">+ Training hinzufügen</button>'+(r.md?'':'<button class="add del tdel" data-tdel="1">🗑 Dieses Training löschen …</button>');
@@ -182,8 +182,9 @@ return '<div class="card"><h3>'+t+'</h3><div class="kv"><span>Wir waren im Resta
 // Strafen (Tabelle penalties, nicht öffentlich) gehören zu einem Training / Match Day. Lesen: alle Mitglieder. Erfassen: Strafenchef, Captains,
 // Spielleitung. Als bezahlt markieren und bezahlte Strafen löschen: nur die Kasse (Strafenchef, Spielleitung), Captains löschen nur offene.
 // Kassenbuch (Tabelle cash_entries): nur die Kasse. Kassenstand = bezahlte Strafen + Einzahlungen − Auszahlungen; „bezahlt“ bucht nichts zusätzlich.
+// Den Kassenstand (nur Summen, keine Buchungen) sehen alle Mitglieder: Funktion cash_balance() auf dem Server, die Kasse rechnet selbst.
 // Serverseitig per RLS und den Triggern guard_penalty/guard_cash_entry (Datum der Bezahlung, erfasst von).
-var STRAF=false,PEN=null,PND={p:"",g:"",b:""},PFL="o",CASH=null,CBD={k:"ein",a:"",n:""};
+var STRAF=false,PEN=null,PND={p:"",g:"",b:""},PFL="o",CASH=null,CBD={k:"ein",a:"",n:""},KBAL=null;
 function canFine(){return STRAF||canTeam()}
 function canCash(){return ROLE=="admin"||STRAF}
 function chf(v){return "CHF "+(+v).toFixed(2)}
@@ -207,13 +208,17 @@ function its(o){return Object.keys(o).map(function(k){return o[k]+"× "+esc(k)})
 function dts(t){var d=new Date(t);return isNaN(d)?"":String(d.getDate()).padStart(2,"0")+"."+String(d.getMonth()+1).padStart(2,"0")+"."+d.getFullYear()}
 function paidTxt(p){return p.paid?"✓ bezahlt"+(p.paid_on?" "+fd(p.paid_on).slice(0,6):""):"offen"}
 // Kassenstand: bezahlte Geldstrafen + Einzahlungen − Auszahlungen (Sachstrafen zählen nicht)
+// Die Kasse rechnet aus Strafen und Kassenbuch; alle anderen Mitglieder bekommen nur die Summen vom Server (kbal, ohne Buchungen)
 function kasseStand(){var o=0,b=0,e=0,a=0,it={};pens().forEach(function(p){if(p.item){if(!p.paid)it[p.item]=(it[p.item]||0)+1;return}if(p.paid)b+=rp(p.amount);else o+=rp(p.amount)});
+if(!canCash()){var K=kbal();return {o:o/100,b:b/100,e:K?+K.ein:0,a:K?+K.aus:0,k:K?+K.stand:0,it:it,lad:!K}}
 cash().forEach(function(c){if(c.kind=="aus")a+=rp(c.amount);else e+=rp(c.amount)});return {o:o/100,b:b/100,e:e/100,a:a/100,k:(b+e-a)/100,it:it}}
+// Kassenstand für Mitglieder ohne Kasse: einmal pro Besuch des Reiters laden ("l" = lädt, "e" = Fehler)
+function kbal(){if(KBAL==null&&sb&&me&&!canCash()){KBAL="l";sb.rpc("cash_balance").then(function(r){KBAL=r.error||!r.data?"e":r.data;render()})}return KBAL&&typeof KBAL=="object"?KBAL:null}
 function kasseSum(){var s=kasseStand(),cc=canCash(),mine=0;pens().forEach(function(p){if(p.player==PLAYER&&!p.paid&&!p.item)mine+=rp(p.amount)});
 return '<div class="card" id="kasse"><h3>Strafenkasse</h3><div class="kv"><span>Offene Strafen</span><b class="'+(s.o?"fl":"sp")+'" data-ksum="o">'+chf(s.o)+'</b></div>'+(its(s.it)?'<div class="kv"><span>Offene Sachstrafen</span><b>'+its(s.it)+'</b></div>':'')
 +'<div class="kv"><span>Bezahlte Strafen</span><b data-ksum="b">'+chf(s.b)+'</b></div>'+(PLAYER&&mine?'<div class="kv lme"><span>Davon offen bei dir</span><b class="fl">'+chf(mine/100)+'</b></div>':'')
-+(cc?'<div class="kv"><span>Einzahlungen</span><b data-ksum="e">+ '+chf(s.e)+'</b></div><div class="kv"><span>Auszahlungen</span><b data-ksum="a">− '+chf(s.a)+'</b></div><div class="kv kst"><span>Kassenstand</span><b data-ksum="k"'+(s.k<0?' class="fl"':'')+'>'+chf(s.k)+'</b></div>'
-+'<div class="sp">Kassenstand = bezahlte Strafen + Einzahlungen − Auszahlungen. Als bezahlt markierte Strafen zählen automatisch, ohne eigene Buchung.</div>':'')+'</div>'}
++(s.lad?'':'<div class="kv"><span>Einzahlungen</span><b data-ksum="e">+ '+chf(s.e)+'</b></div><div class="kv"><span>Auszahlungen</span><b data-ksum="a">− '+chf(s.a)+'</b></div><div class="kv kst"><span>Kassenstand</span><b data-ksum="k"'+(s.k<0?' class="fl"':'')+'>'+chf(s.k)+'</b></div>')
++'<div class="sp">Kassenstand = bezahlte Strafen + Einzahlungen − Auszahlungen. '+(cc?'Als bezahlt markierte Strafen zählen automatisch, ohne eigene Buchung.':'Die einzelnen Buchungen sieht nur die Kasse (Strafenchef und Spielleitung).')+'</div></div>'}
 // Strafe erfassen: Training wählen (vergangene und heutige, neueste zuerst), Spieler, Grund aus dem Katalog oder frei
 function penDates(){var L=allTr().filter(function(r){return !r.xe}),P=L.filter(function(r){return r.x.d<=TD});return (P.length?P:L.slice(0,1)).map(function(r){return r.x.d}).filter(function(d,i,a){return a.indexOf(d)==i}).reverse()}
 function penAdd(){if(!me||!canFine())return "";var D=penDates();if(!D.length)return "";if(D.indexOf(PND.d)<0)PND.d=D[0];
@@ -238,6 +243,11 @@ return '<div class="card" id="kbuch"><h3>Kassenbuch</h3><div class="sp">Ein- und
 +'<form id="cashf" class="pen" novalidate><select class="t" name="k" aria-label="Art der Buchung">'+[["ein","Einzahlung"],["aus","Auszahlung"]].map(function(o){return '<option value="'+o[0]+'"'+(CBD.k==o[0]?" selected":"")+'>'+o[1]+'</option>'}).join("")+'</select>'
 +'<input class="t" name="n" aria-label="Bemerkung" placeholder="Bemerkung, z. B. Winterevent" maxlength="200" value="'+esc(CBD.n)+'"><input class="t" name="a" inputmode="decimal" aria-label="Betrag in CHF" placeholder="CHF" maxlength="9" value="'+esc(CBD.a)+'"><button class="add">+ Buchen</button></form>'
 +(L.map(function(c){var aus=c.kind=="aus";return '<div class="row kbr"><span class="nm wr">'+esc(c.note)+' <span class="sp">'+(aus?"Auszahlung":"Einzahlung")+' · '+dts(c.created_at)+(c.by_name?' · '+esc(c.by_name):'')+'</span></span><b class="'+(aus?"fl":"")+'">'+(aus?"− ":"+ ")+chf(c.amount)+'</b><button class="bd" data-cashdel="'+c.id+'" aria-label="Buchung löschen">🗑</button></div>'}).join("")||'<div class="sp" style="margin-top:6px">Noch keine Buchungen.</div>')+'</div>'}
+// Strafen eines Trainings (Training → Übersicht pro Training): reine Anzeige für Mitglieder, Erfassen und Bearbeiten nur im Reiter Kasse
+function penTr(x){if(!me)return "";var L=pens().filter(function(p){return p.d==x.d}).sort(function(a,b){return a.id-b.id});if(!L.length)return "";
+return '<div class="sk" id="tpen"><div class="kv"><b>⚖️ Strafen</b><span class="sp">'+L.length+'</span></div>'
++L.map(function(p){return '<div class="row tpn"><span class="nm wr">'+esc(p.player)+' <span class="sp">'+esc(p.reason)+'</span></span><b class="'+(p.paid?"sp":"fl")+'">'+penAmt(p)+'</b><span class="sp pnst">'+paidTxt(p)+'</span></div>'}).join("")
++(canFine()?'<div class="sp" style="margin-top:4px">Erfassen und bearbeiten im Reiter 💰 Kasse.</div>':'')+'</div>'}
 // Reiter Strafenkasse (nur Mitglieder)
 function kasse(){if(!me)return "";return kasseSum()+penAdd()+penList()+cashCard()+penBoard()+penStats()+catCard()}
 // Übersicht pro Spieler: offen / total, Top 5 + „Zeige mehr“

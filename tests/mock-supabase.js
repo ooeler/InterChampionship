@@ -291,6 +291,13 @@
         return ok({ role: role(), player: localStorage.getItem("__mock_player") || me.player || null, prev_seen: localStorage.getItem("__mock_prev_seen"), notify_changes: localStorage.getItem("__mock_notify") == "1", lead_cc: localStorage.getItem("__mock_leadcc") != "0", resto: !!me.resto || localStorage.getItem("__mock_resto") == "1", strafen: !!me.strafen || localStorage.getItem("__mock_strafen") == "1", trainer: isTrainer() });
       }
       log({ op: "rpc", fn: fn, args: a });
+      if (fn == "cash_balance") { // spiegelt 20261218_43_kassenstand_fuer_alle: nur Mitglieder, nur Summen (Sachstrafen zählen nicht)
+        if (!USERS[s.user.email]) return fail("Nur für Mitglieder");
+        var rr = function (v) { return Math.round(+v * 100) }, kb = 0, ke = 0, ka = 0;
+        (get(PEN) || []).forEach(function (p) { if (p.paid && !p.item) kb += rr(p.amount) });
+        (get(CASH) || []).forEach(function (c) { if (c.kind == "aus") ka += rr(c.amount); else ke += rr(c.amount) });
+        return ok({ bezahlt: kb / 100, ein: ke / 100, aus: ka / 100, stand: (kb + ke - ka) / 100 });
+      }
       if (fn == "log_activity") return ok(null);
       if (fn == "activity_points") return ok(get("__mock_act") || []); // spiegelt die Funktion: Rohdaten bleiben auf dem Server
       if (fn == "set_resto") {

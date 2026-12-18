@@ -1,8 +1,9 @@
 // Strafenkasse (#203): Strafen als bezahlt markieren (mit Datum), einfaches Kassenbuch (Ein-/Auszahlungen) und Kassenstand.
 // Kasse führen dürfen nur Strafenchef und Spielleitung; Spieler und Captains sehen kein Kassenbuch und buchen nichts.
+// Den Kassenstand (nur Summen, Funktion cash_balance) sehen alle Mitglieder; die Strafen eines Trainings zeigt auch der Reiter Training.
 const fs = require("fs");
 const path = require("path");
-const { test, expect, login, kasseOffen, erwarteDialog, naechsterDialog } = require("./fixtures");
+const { test, expect, login, kasseOffen, erwarteDialog, naechsterDialog, ruhig } = require("./fixtures");
 
 const SPIELER = { email: "spieler@flyingpenguins.test", password: "spieler123" };
 const ADMIN = { email: "admin@flyingpenguins.test", password: "admin123" };
@@ -172,28 +173,35 @@ test.describe("Strafenkasse", () => {
     await liste(page).locator("[data-pnpay]").click();
     await expect(summe(page, "k")).toHaveText("CHF 55.00");
     await expect(card(page, /^Strafenkatalog$/).locator("form#catf")).toBeVisible();
-    // Spieleransicht: wie ein Spieler ohne Zusatzrolle
-    await page.evaluate(() => { VIEW = "player"; applyRole(); render() });
+    // Spieleransicht: wie ein Spieler ohne Zusatzrolle – Kassenstand vom Server, aber kein Kassenbuch
+    await page.locator("[data-view=player]").click();
     await expect(buch(page)).toHaveCount(0);
-    await expect(summe(page, "k")).toHaveCount(0);
+    await expect(summe(page, "k")).toHaveText("CHF 55.00");
+    await expect(summe(page, "e")).toHaveText("+ CHF 50.00");
+    await expect(page.locator("body")).not.toContainText("Spende");
     await expect(page.locator("[data-pnpay], [data-pndel], form#pen")).toHaveCount(0);
   });
 });
 
 test.describe("Strafenkasse: Rechte", () => {
   for (const [wer, user] of [["Spieler", SPIELER], ["Captain", undefined]]) {
-    test(`${wer} sieht kein Kassenbuch und keinen Kassenstand und kann nichts buchen`, async ({ page }) => {
-      await seed(page, { pen: [{ ...STRAFEN[0], paid: true, paid_on: "2026-10-22" }, STRAFEN[1]], cash: [{ kind: "ein", amount: 50, note: "Spende" }] });
+    test(`${wer} sieht den Kassenstand, aber kein Kassenbuch und keine Buchungen, und kann nichts buchen`, async ({ page }) => {
+      await seed(page, { pen: [{ ...STRAFEN[0], paid: true, paid_on: "2026-10-22" }, STRAFEN[1], { ...STRAFEN[2], paid: true }],
+        cash: [{ kind: "ein", amount: 50, note: "Spende" }, { kind: "aus", amount: 12.25, note: "Kreide" }] });
       await login(page, user);
       await page.click("nav [data-tab=kasse]");
       await expect(page.locator("#kasse h3")).toHaveText("Strafenkasse");
-      // offen/bezahlt sehen alle Mitglieder
+      // offen/bezahlt und den Kassenstand (nur Summen) sehen alle Mitglieder; Sachstrafen zählen nicht
       await expect(summe(page, "o")).toHaveText("CHF 10.50");
       await expect(summe(page, "b")).toHaveText("CHF 5.00");
-      await expect(page.locator("#kasse")).not.toContainText("Kassenstand");
-      await expect(summe(page, "k")).toHaveCount(0);
-      await expect(summe(page, "e")).toHaveCount(0);
+      await expect(summe(page, "e")).toHaveText("+ CHF 50.00");
+      await expect(summe(page, "a")).toHaveText("− CHF 12.25");
+      await expect(summe(page, "k")).toHaveText("CHF 42.75"); // 5 + 50 − 12.25
+      await expect(page.locator("#kasse")).toContainText("Die einzelnen Buchungen sieht nur die Kasse");
       await expect(buch(page)).toHaveCount(0);
+      await expect(page.locator("body")).not.toContainText("Kreide");
+      // die Funktion liefert nur Summen, keine Buchungen
+      expect((await page.evaluate(() => sb.rpc("cash_balance"))).data).toEqual({ bezahlt: 5, ein: 50, aus: 12.25, stand: 42.75 });
       await expect(page.locator("body")).not.toContainText("Spende");
       await expect(liste(page).locator("[data-pnpay]")).toHaveCount(0);
       // an der App vorbei (RLS): nicht lesen, nicht buchen, nicht löschen, nicht als bezahlt markieren
@@ -204,10 +212,48 @@ test.describe("Strafenkasse: Rechte", () => {
         bezahlt: (await sb.from("penalties").update({ paid: true }).eq("id", 2)).error,
       }));
       expect(r).toEqual({ lesen: [], buchen: 'new row violates row-level security policy for table "cash_entries"', weg: null, bezahlt: null });
-      expect(await kassenbuch(page)).toHaveLength(1);
+      expect(await kassenbuch(page)).toHaveLength(2);
       expect((await pens(page))[1]).toMatchObject({ paid: false, paid_on: null });
     });
   }
+
+  test("Kassenstand stimmt für Spieler nach Bezahlt, Einzahlung und Auszahlung durch die Kasse", async ({ page }) => {
+    await seed(page, { pen: STRAFEN });
+    await login(page, ADMIN);
+    await kasseOffen(page);
+    await liste(page).locator(".pnr", { hasText: "Handy" }).locator("[data-pnpay]").click();
+    await buchen(page, "Einzahlung", "100", "Anfangsbestand");
+    await expect(buch(page).locator(".kbr")).toHaveCount(1);
+    await buchen(page, "Auszahlung", "30.40", "Winterevent");
+    await expect(buch(page).locator(".kbr")).toHaveCount(2);
+    await expect(summe(page, "k")).toHaveText("CHF 80.10"); // 10.50 + 100 − 30.40
+    // dieselben Zahlen sieht ein Spieler – vom Server, ohne Kassenbuch
+    await page.locator("[data-view=player]").click();
+    await expect(buch(page)).toHaveCount(0);
+    await expect(summe(page, "b")).toHaveText("CHF 10.50");
+    await expect(summe(page, "e")).toHaveText("+ CHF 100.00");
+    await expect(summe(page, "a")).toHaveText("− CHF 30.40");
+    await expect(summe(page, "k")).toHaveText("CHF 80.10");
+    // die Kasse markiert eine weitere Strafe als bezahlt: neuer Stand beim nächsten Öffnen des Reiters
+    await page.locator("[data-view=admin]").click();
+    await liste(page).locator(".pnr", { hasText: "zu spät" }).locator("[data-pnpay]").click();
+    await expect(summe(page, "k")).toHaveText("CHF 85.10");
+    await page.locator("[data-view=player]").click();
+    await expect(summe(page, "k")).toHaveText("CHF 85.10");
+    await page.click("nav [data-tab=train]");
+    await page.click("nav [data-tab=kasse]");
+    await expect(summe(page, "k")).toHaveText("CHF 85.10");
+  });
+
+  test("Ohne Login: Kassenstand nicht abrufbar", async ({ page }) => {
+    await seed(page, { pen: [{ ...STRAFEN[0], paid: true }], cash: [{ kind: "ein", amount: 50, note: "Spende" }] });
+    await page.goto("/");
+    await expect(page.locator("#li")).toBeVisible();
+    await expect(page.locator("nav [data-tab=kasse]")).toHaveCount(0);
+    const r = await page.evaluate(() => sb.rpc("cash_balance"));
+    expect(r.data).toBeNull();
+    expect(r.error).toBeTruthy();
+  });
 
   test("Reiter Kasse für alle Mitglieder; sieben Reiter, Hall bleibt ganz rechts", async ({ page }) => {
     await seed(page);
@@ -231,6 +277,59 @@ test.describe("Strafenkasse: Rechte", () => {
       expect(r.filter((x) => !x[2]).map((x) => x[0]), "Beschriftung passt in den Knopf (" + w + " px)").toEqual([]);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }
+  });
+});
+
+test.describe("Strafen im Training", () => {
+  const strafen = (page) => page.locator("#tov #tpen");
+  async function trainingWaehlen(page, tag) {
+    if (!(await page.locator("#tov").isVisible())) await page.click("nav [data-tab=train]");
+    await page.locator("#tov .tch [data-tgo]", { hasText: tag }).click();
+    await expect(page.locator("#tov .tch [data-tgo].on")).toContainText(tag);
+  }
+
+  for (const [wer, user, strafenchef] of [["Spieler", SPIELER, false], ["Captain", undefined, false], ["Strafenchef", SPIELER, true], ["Spielleitung", ADMIN, false]]) {
+    test(`Übersicht pro Training zeigt die Strafen des Trainings, nur zur Anzeige (${wer})`, async ({ page }) => {
+      await seed(page, { pen: [{ ...STRAFEN[0], paid: true, paid_on: "2026-10-22" }, STRAFEN[1], { ...STRAFEN[2], d: "2026-10-28" }, { d: "2026-10-21", player: "Tobias Keller", reason: "<b>frech</b>", amount: 2 }], strafenchef });
+      await login(page, user);
+      await trainingWaehlen(page, "21.10.");
+      await expect(strafen(page).locator(".kv")).toContainText("⚖️ Strafen3");
+      await expect(strafen(page).locator(".tpn")).toHaveCount(3);
+      await expect(strafen(page).locator(".tpn").nth(0)).toContainText("Silvan Frey zu spät");
+      await expect(strafen(page).locator(".tpn").nth(0).locator("b")).toHaveText("CHF 5.00");
+      await expect(strafen(page).locator(".tpn").nth(0).locator(".pnst")).toHaveText("✓ bezahlt 22.10.");
+      await expect(strafen(page).locator(".tpn").nth(1)).toContainText("Tobias Keller Handy");
+      await expect(strafen(page).locator(".tpn").nth(1).locator(".pnst")).toHaveText("offen");
+      // Benutzerdaten als Text, nicht als HTML
+      await expect(strafen(page).locator(".tpn").nth(2)).toContainText("<b>frech</b>");
+      // ohne Erfassen, Bearbeiten und Löschen
+      await expect(strafen(page).locator("button, input, select, form")).toHaveCount(0);
+      await expect(page.locator("#tov [data-pnpay], #tov [data-pndel], #tov form#pen")).toHaveCount(0);
+      // anderes Training: nur dessen Strafen, hier eine Sachstrafe
+      await trainingWaehlen(page, "28.10.");
+      await expect(strafen(page).locator(".tpn")).toHaveCount(1);
+      await expect(strafen(page).locator(".tpn")).toContainText("Silvan Frey Shutout");
+      await expect(strafen(page).locator(".tpn b")).toHaveText("Kiste Bier");
+    });
+  }
+
+  test("Training ohne Strafen zeigt keine Strafen", async ({ page }) => {
+    await seed(page, { pen: [STRAFEN[0]] });
+    await login(page, SPIELER);
+    await trainingWaehlen(page, "04.11.");
+    await expect(page.locator("#tov")).toContainText("Gastspieler");
+    await expect(page.locator("#tov #tpen")).toHaveCount(0);
+  });
+
+  test("Neue Strafe aus der Kasse erscheint im Training", async ({ page }) => {
+    await seed(page, { strafenchef: true });
+    await login(page, SPIELER);
+    await trainingWaehlen(page, "21.10.");
+    await expect(page.locator("#tov #tpen")).toHaveCount(0);
+    await page.evaluate(() => sb.from("penalties").insert({ d: "2026-10-21", player: "Tobias Keller", reason: "Handy", amount: 10, item: null }));
+    await page.click("nav [data-tab=kasse]");
+    await page.click("nav [data-tab=train]");
+    await expect(page.locator("#tov #tpen .tpn")).toHaveText(["Tobias Keller HandyCHF 10.00offen"]);
   });
 });
 
@@ -265,5 +364,17 @@ test.describe("Strafenkasse: Migration", () => {
     expect(s).toContain("new.paid_on := (now() at time zone 'Europe/Zurich')::date;");
     expect(s).toContain("if not public.can_cash() then new.paid := false; end if;");
     expect(s).toContain("check (paid or (paid_on is null and paid_by is null))");
+  });
+
+  test("Kassenstand für alle Mitglieder: nur Summen, ohne Login nicht ausführbar, Kassenbuch bleibt geschützt", { tag: "@logik" }, () => {
+    const s = norm(fs.readFileSync(path.join(__dirname, "..", "supabase", "migrations", "20261218_43_kassenstand_fuer_alle.sql"), "utf8"));
+    expect(s).toContain("create or replace function public.cash_balance() returns json language plpgsql stable security definer set search_path = public as $$");
+    expect(s).toContain("if auth.uid() is null or not exists (select 1 from public.members where user_id = auth.uid()) then raise exception 'Nur für Mitglieder';");
+    expect(s).toContain("from public.penalties where paid and item is null;");
+    expect(s).toContain("return json_build_object('bezahlt', b, 'ein', e, 'aus', a, 'stand', b + e - a);");
+    expect(s).toContain("revoke execute on function public.cash_balance() from public, anon;");
+    expect(s).toContain("grant execute on function public.cash_balance() to authenticated, service_role;");
+    // keine Lockerung des Kassenbuchs: keine Policies, keine Rechte, keine Liste der Buchungen
+    expect(s).not.toMatch(/policy|grant [a-z, ]+ on (table )?public\.cash_entries|disable row level security|note|by_name|created_by/i);
   });
 });
