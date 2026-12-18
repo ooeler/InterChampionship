@@ -56,13 +56,14 @@ test.describe("Strafen", () => {
     await expect(board(page)).toContainText("Total CHF 15.00 · offen CHF 15.00");
   });
 
-  test("Unter „Übersicht pro Training“ gibt es keine Strafen mehr", async ({ page }) => {
+  test("Unter „Übersicht pro Training“ stehen die Strafen nur zur Anzeige, erfasst und bearbeitet wird in der Kasse", async ({ page }) => {
     await seed(page, [{ d: "2026-10-28", player: "Silvan Frey", reason: "zu spät", amount: 5 }]);
     await login(page);
     await page.click("nav [data-tab=train]");
     await expect(overview(page)).toBeVisible();
     await expect(overview(page).locator(".pnr, form#pen, [data-pnpay], [data-pndel]")).toHaveCount(0);
-    await expect(overview(page)).not.toContainText("Strafen");
+    await expect(overview(page).locator("#tpen .tpn")).toHaveText(["Silvan Frey zu spätCHF 5.00offen"]);
+    await expect(overview(page).locator("#tpen")).toContainText("Erfassen und bearbeiten im Reiter 💰 Kasse.");
     await expect(board(page)).toHaveCount(0); // Übersicht pro Spieler ist ebenfalls in der Kasse
   });
 
