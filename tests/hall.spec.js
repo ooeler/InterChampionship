@@ -222,11 +222,11 @@ test.describe("Hall of INTER Fame", () => {
     expect(new Set(y).size).toBe(1); // alle drei auf einer Zeile
   });
 
-  test("Sechs Tabs passen aufs Handy", async ({ page, isMobile }) => {
+  test("Sieben Tabs (inkl. Kasse) passen aufs Handy", async ({ page, isMobile }) => {
     test.skip(!isMobile);
     await seed(page);
     await login(page, SPIELER);
-    await expect(page.locator("nav button")).toHaveCount(6);
+    await expect(page.locator("nav button")).toHaveCount(7);
     const b = await page.locator("nav button").evaluateAll((L) => L.map((x) => x.getBoundingClientRect().right));
     const w = await page.evaluate(() => innerWidth);
     expect(Math.max(...b)).toBeLessThanOrEqual(w);

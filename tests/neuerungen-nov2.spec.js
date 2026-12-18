@@ -84,7 +84,7 @@ test.describe("Neuerungen November II", () => {
     expect(bg).toBe("rgba(0, 0, 0, 0)");
   });
 
-  test("Strafen-Statistik im Reiter Teams und Strafenkatalog für Spieler nur lesbar", async ({ page }) => {
+  test("Strafen-Statistik im Reiter Kasse und Strafenkatalog für Spieler nur lesbar", async ({ page }) => {
     await page.goto("/");
     await page.evaluate(() => {
       localStorage.setItem("__mock_pen", JSON.stringify([
@@ -95,7 +95,7 @@ test.describe("Neuerungen November II", () => {
       localStorage.setItem("__mock_cat", JSON.stringify([{ id: 1, reason: "zu spät", amount: 5 }]));
     });
     await login(page, SPIELER);
-    await page.click("nav [data-tab=team]");
+    await page.click("nav [data-tab=kasse]");
     await page.click("h3[data-acc=pst]");
     const s = card(page, "Strafen-Statistik");
     await expect(s).toContainText("Trainings mit Strafen2");

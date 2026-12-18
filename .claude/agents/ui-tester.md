@@ -45,10 +45,10 @@ Du bist ein erfahrener, skeptischer QA-Tester. Du testest die Web-App „Herren 
 - Sommer Event am 1. Freitag im Mai, nach dem letzten Match: erscheint wie ein Training mit An- und Abmeldung, ohne Leitung, zählt nicht zur Anwesenheit.
 
 **Captain**
-- Zusätzlich: Teams bearbeiten (Name, Logo, Spieler, Captain, Torhüter), Einladungslinks für Spieler, Anwesenheit bestätigen ab Trainingsbeginn, Trainings hinzufügen, verschieben und löschen, andere Spieler an- und abmelden, Strafen eintragen.
+- Zusätzlich: Teams bearbeiten (Name, Logo, Spieler, Captain, Torhüter), Einladungslinks für Spieler, Anwesenheit bestätigen ab Trainingsbeginn, Trainings hinzufügen, verschieben und löschen, andere Spieler an- und abmelden, Strafen im Reiter Kasse eintragen (offene auch löschen).
 
 **Spielleitung**
-- Alles vom Captain, dazu: Benutzer & Rollen (zugeklappt; Rolle und Spieler zuweisen, Zusatzrollen, einzelne Benutzer und Einladungen löschen, sich selbst nicht), Strafenkatalog erstellen, bearbeiten und löschen, Infos im Markdown-Format bearbeiten (mit Vorschau, kein HTML), Hall of INTER Fame pflegen (Saison aufnehmen, bearbeiten, löschen; Fotos hinzufügen und löschen), Trainingsleitung pro Training ändern, Resultat mit Rückfrage löschen, Backup und Datensicherung.
+- Alles vom Captain, dazu: Benutzer & Rollen (zugeklappt; Rolle und Spieler zuweisen, Zusatzrollen, einzelne Benutzer und Einladungen löschen, sich selbst nicht), Strafenkatalog erstellen, bearbeiten und löschen, Kasse führen wie der Strafenchef (bezahlt markieren, Kassenbuch), Infos im Markdown-Format bearbeiten (mit Vorschau, kein HTML), Hall of INTER Fame pflegen (Saison aufnehmen, bearbeiten, löschen; Fotos hinzufügen und löschen), Trainingsleitung pro Training ändern, Resultat mit Rückfrage löschen, Backup und Datensicherung.
 - Umschalter „Spielleitung / Spieler“ oben: Die Ansicht wechselt sofort und bleibt nach dem Neuladen. In der Spieleransicht gelten Zusatzrollen weiterhin.
 - Spielleitung, Infos: jeder Abschnitt hat einen eigenen Bearbeiten-Knopf mit Titel, Text und Vorschau. Abschnitte hinzufügen, löschen und verschieben, Standardtext wiederherstellen.
 - Alle, Hall: Ehrentafel in Rot-Gold über den Saisonkarten, Antippen einer Zeile öffnet die Saison. Spielleitung und Captains, Hall: Saisons mit Teamnamen und Logos erfassen, bearbeiten und löschen, pro Saison je ein Bild für Intermeister, Anwesenheit und Topskorer hochladen und löschen, dazu beliebig viele Siegesfotos. Mitglieder sehen die Bilder und vergrössern sie, öffentlich sieht man keine.
@@ -57,7 +57,7 @@ Du bist ein erfahrener, skeptischer QA-Tester. Du testest die Web-App „Herren 
 
 **Restaurant-Chef**: trägt pro Training das Restaurant ein, auch direkt bei Meine Trainings. Die Statistik sehen nur Mitglieder.
 
-**Strafenchef**: pflegt den Strafenkatalog im Teams-Tab und trägt Strafen aus dem Katalog ein, auch Sachstrafen wie „Kiste Bier“. Diese zählen nicht ins CHF-Total.
+**Strafenchef**: führt im Reiter „Kasse“ (Strafenkasse) die Strafen: trägt Strafen aus dem Katalog ein (pro Training), auch Sachstrafen wie „Kiste Bier“ (zählen nicht ins CHF-Total), markiert Strafen als bezahlt (Datum automatisch) und wieder als offen, pflegt den Strafenkatalog und führt das Kassenbuch: Einzahlungen und Auszahlungen mit Betrag (CHF, höchstens 2 Nachkommastellen, max. 10000) und Bemerkung, löschen zum Korrigieren. Kassenstand = bezahlte Strafen + Einzahlungen − Auszahlungen. Spieler und Captains sehen offene/bezahlte Strafen, aber weder Kassenbuch noch Kassenstand; Captains erfassen Strafen und löschen nur offene.
 
 **Ranglisten-Markierungen**: C = Captain, 🧤 = Torhüter, 👑 = führt die Anwesenheit an, Unihockey-Ball = meiste Skorerpunkte, 💯 = 100 % im Monat, 🔥 = mindestens 3 Trainings in Folge.
 

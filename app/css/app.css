@@ -140,3 +140,6 @@ nav button.on i{animation:pop .3s ease-out}
 .rlh{margin:8px 0 4px;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
 .chg{flex:none;align-self:center;font:600 12px Arial,Helvetica,sans-serif;color:var(--mu);white-space:nowrap}.chg.chs{margin-left:6px;padding-left:12px;border-left:1px solid var(--ln)}.dkh a.add.wa{margin-top:6px}.dkh+.dkh{margin-top:12px}.dkd{display:block;font-size:11px;font-weight:400;opacity:.8}
 .uhi{width:1.15em;height:1.15em;vertical-align:-.2em}
+/* Strafenkasse: Kassenstand hervorgehoben, Bezahlt-Knopf und Kassenbuch-Formular; sieben Reiter passen auch auf schmale Handys */
+.kst{border-top:1px solid var(--ln);margin-top:4px;padding-top:6px;font-weight:700}.kst b{font-size:17px}.pnpay{font:600 12px Arial,Helvetica,sans-serif;white-space:nowrap}.pnst{white-space:nowrap;margin-left:6px}#cashf input[name=n]{grid-column:1/-1}.kbr b{white-space:nowrap}
+@media(max-width:420px){nav.n7{padding-left:2px;padding-right:2px}nav.n7 button{flex:1 1 auto;min-width:0;padding-left:1px;padding-right:1px;font-size:11px;white-space:nowrap}}

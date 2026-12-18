@@ -17,13 +17,14 @@ test.describe("Usability", () => {
     await expect(page.locator("[data-rm]").first()).toHaveAttribute("aria-label", /entfernen$/);
   });
 
-  test("Training: Strafen nach der Anwesenheit, Löschen abgesetzt", async ({ page }) => {
+  test("Training: Hinzufügen nach der Anwesenheit, Löschen abgesetzt (Strafen seit #203 im Reiter Kasse)", async ({ page }) => {
     await login(page);
     await page.click("nav [data-tab=train]");
     const ov = card(page, "Übersicht pro Training");
-    const order = await ov.evaluate((c) => [".sk", "form#pen", "[data-tadd]", "[data-tdel]"].map((s) => [...c.querySelectorAll("*")].indexOf(c.querySelector(s))));
+    const order = await ov.evaluate((c) => [".sk", "[data-tadd]", "[data-tdel]"].map((s) => [...c.querySelectorAll("*")].indexOf(c.querySelector(s))));
     expect(order.every((x) => x >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
+    await expect(ov.locator("form#pen")).toHaveCount(0);
     await expect(ov.locator("[data-tdel]")).toHaveText("🗑 Dieses Training löschen …");
   });
 
