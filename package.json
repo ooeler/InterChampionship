@@ -13,10 +13,10 @@
     "ui-test": "node scripts/build.mjs && node scripts/ui-test-server.mjs"
   },
   "dependencies": {
-    "@supabase/supabase-js": "2.119.2"
+    "@supabase/supabase-js": "2.120.0"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.1",
+    "@playwright/test": "1.65.2",
     "http-server": "14.1.1"
   }
 }
