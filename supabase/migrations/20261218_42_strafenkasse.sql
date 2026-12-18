@@ -46,7 +46,9 @@ begin
     end if;
     return new;
   end if;
-  new.created_by := old.created_by;
+  -- Leeren bleibt erlaubt: Beim Löschen eines Kontos setzt der Fremdschlüssel (on delete set null) created_by/paid_by
+  -- auf null; das darf der Trigger nicht rückgängig machen, sonst scheitert das Löschen. Ändern auf jemand anderen nicht.
+  if new.created_by is not null then new.created_by := old.created_by; end if;
   new.created_at := old.created_at;
   if new.paid is distinct from old.paid then
     if new.paid then
@@ -58,7 +60,7 @@ begin
     end if;
   else
     new.paid_on := old.paid_on;
-    new.paid_by := old.paid_by;
+    if new.paid_by is not null then new.paid_by := old.paid_by; end if;
   end if;
   return new;
 end $$;
