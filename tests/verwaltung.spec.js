@@ -120,9 +120,11 @@ test("Spieleransicht berücksichtigt die Zusatzrollen Strafenchef und Restaurant
   await page.evaluate(() => { localStorage.setItem("__mock_strafen", "1"); localStorage.setItem("__mock_resto", "1"); localStorage.setItem("ic_view", "player"); });
   await login(page, ADMIN);
   await expect(page.locator(".vw.pv")).toBeVisible();
-  await page.click("nav [data-tab=team]"); await teamsOffen(page); // Strafenchef: Teams-Tab mit Strafenkatalog, aber keine Verwaltung
-  await expect(page.locator(".card", { has: page.locator("h3", { hasText: /^Strafenkatalog$/ }) })).toBeVisible();
+  await page.click("nav [data-tab=team]"); await teamsOffen(page); // Teams-Tab ohne Verwaltung
   await expect(page.locator("h3[data-acc=us]")).toHaveCount(0);
+  await page.click("nav [data-tab=kasse]"); // Strafenchef: Kasse mit Kassenbuch und Strafenkatalog zum Pflegen
+  await expect(page.locator("#kbuch")).toBeVisible();
+  await expect(page.locator(".card", { has: page.locator("h3", { hasText: /^Strafenkatalog$/ }) }).locator("form#catf")).toHaveCount(1);
   await page.click("nav [data-tab=train]"); // Restaurant-Chef: Restaurant eintragen
   await expect(page.locator(".card", { hasText: "Übersicht pro Training" }).locator("input[data-resto]")).toBeVisible();
 });

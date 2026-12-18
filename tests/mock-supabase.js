@@ -19,9 +19,25 @@
     return { id: "u-" + email, email: email, user_metadata: u.name ? { full_name: u.name } : {} };
   }
   function session(email) { return { access_token: "t", user: user(email) } }
-  var PEN = "__mock_pen", CAT = "__mock_cat";
+  var PEN = "__mock_pen", CAT = "__mock_cat", CASH = "__mock_cash";
   // Strafenkatalog pflegen: Spielleitung oder Strafenchef (spiegelt can_edit_catalog)
   function canCat() { var s = get(SESS); return !!s && (role() == "admin" || !!(USERS[s.user.email] || {}).strafen || localStorage.getItem("__mock_strafen") == "1") }
+  // Kasse führen (Strafen als bezahlt markieren, Kassenbuch): Spielleitung oder Strafenchef (spiegelt can_cash)
+  function canCash() { return canCat() }
+  // Spiegelt den Trigger guard_penalty: Bezahl-Datum (heute, Zeitzone des Geräts) setzt der Server, Captains erfassen nur offene Strafen
+  function heute() { var d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0") }
+  function guardPenalty(neu, alt) {
+    if (!alt) { if (!canCash()) neu.paid = false; neu.paid = !!neu.paid; neu.paid_on = neu.paid ? heute() : null; neu.created_by = uid(); return neu }
+    if (!!neu.paid !== !!alt.paid) neu.paid_on = neu.paid ? heute() : null; else neu.paid_on = alt.paid_on || null;
+    return neu;
+  }
+  // Spiegelt die Regeln von cash_entries (Migration 20261218_42_strafenkasse): Art, Betrag, Bemerkung; erfasst von/am setzt der Server
+  function cashCheck(row) {
+    if (["ein", "aus"].indexOf(row.kind) < 0) return "cash_entries_art";
+    var a = row.amount; if (typeof a != "number" || !(a > 0) || a > 10000 || Math.round(a * 100) / 100 !== a) return "cash_entries_betrag";
+    var n = typeof row.note == "string" ? row.note.trim() : ""; if (!n || row.note.length > 200) return "cash_entries_bemerkung";
+    return null;
+  }
   function canFine() { var s = get(SESS); return !!s && (["admin", "captain"].indexOf(role()) >= 0 || !!(USERS[s.user.email] || {}).strafen || localStorage.getItem("__mock_strafen") == "1") }
   var ABS = "__mock_abs", HSE = "__mock_hall", HPH = "__mock_hallph";
   var RLS = function (t) { return fail("new row violates row-level security policy for table \"" + t + "\"") };
@@ -128,6 +144,7 @@
               else if (table == "absence_reasons") res = get(SESS) ? (get(ABS) || []).filter(canAbs) : []; // RLS: Person selbst, Captains, Spielleitung
               else if (table == "player_profiles") res = get(SESS) ? (get("__mock_prof") || []) : []; // alle Mitglieder lesen
               else if (table == "player_seasons") res = get(SESS) ? (get("__mock_pse") || []).slice().sort(function (a, b) { return a.season < b.season ? -1 : 1 }) : [];
+              else if (table == "cash_entries") res = get(SESS) && canCash() ? (get(CASH) || []) : []; // RLS: nur Strafenchef und Spielleitung
               else if (table == "penalty_catalog") res = get(SESS) ? (get(CAT) || []).slice().sort(function (a, b) { return a.reason.localeCompare(b.reason, "de") }) : [];
               else if (role() != "admin") res = []; // RLS: Mitgliederliste und Verlauf nur für die Spielleitung
               else if (table == "league_state_history") res = (get(HIST) || []).slice().reverse().map(function (h) { return { id: h.id, saved_at: h.saved_at, reason: h.reason } });
@@ -187,9 +204,17 @@
             if (C.some(function (x) { return x.reason == row.reason })) return fail("duplicate key value violates unique constraint \"penalty_catalog_reason_key\"");
             C.push(Object.assign({ id: C.length ? Math.max.apply(null, C.map(function (x) { return x.id })) + 1 : 1 }, row)); set(CAT, C); log({ op: "insert", table: table, row: row }); return ok();
           }
+          if (table == "cash_entries") {
+            if (!get(SESS) || !canCash()) return RLS(table);
+            var ce = cashCheck(row); if (ce) return fail("new row for relation \"cash_entries\" violates check constraint \"" + ce + "\"");
+            var K = get(CASH) || [];
+            K.push({ id: K.length ? Math.max.apply(null, K.map(function (x) { return x.id })) + 1 : 1, kind: row.kind, amount: row.amount, note: row.note.trim(),
+              by_name: myPlayer() || (role() == "admin" ? "Spielleitung" : "Mitglied"), created_by: uid(), created_at: new Date().toISOString() });
+            set(CASH, K); log({ op: "insert", table: table, row: row }); return ok();
+          }
           if (table != "penalties") return ok();
           if (!canFine()) return fail("new row violates row-level security policy for table \"penalties\"");
-          var L = get(PEN) || []; L.push(Object.assign({ id: L.length + 1, paid: false }, row)); set(PEN, L); log({ op: "insert", table: table, row: row }); return ok();
+          var L = get(PEN) || []; L.push(guardPenalty(Object.assign({ id: L.length ? Math.max.apply(null, L.map(function (x) { return x.id })) + 1 : 1, paid: false }, row))); set(PEN, L); log({ op: "insert", table: table, row: row }); return ok();
         },
         update: function (patch) {
           if (table == "league_state") { // bedingtes Speichern: nur wenn der Stand noch derselbe ist
@@ -202,9 +227,10 @@
           }
           return { eq: function (c, v) {
             if (table == "absence_reasons") { var A = get(ABS) || []; A.forEach(function (x) { if (x[c] == v && canAbs(x)) Object.assign(x, patch) }); set(ABS, A); return ok(); }
-            if (table == "penalties" && !canFine()) return ok(); // RLS: still keine Zeile geändert
+            if (table == "penalties" && !canCash()) return ok(); // RLS: nur die Kasse ändert (bezahlt/offen), sonst still keine Zeile geändert
+            if (table == "cash_entries") return ok(); // keine Update-Policy: Buchungen werden nicht geändert
             if (table == "penalty_catalog") { if (canCat()) { var C = get(CAT) || []; C.forEach(function (x) { if (x[c] == v) Object.assign(x, patch) }); set(CAT, C) } return ok(); }
-            var L = get(PEN) || []; L.forEach(function (x) { if (x[c] == v) Object.assign(x, patch) }); set(PEN, L); log({ op: "update", table: table, patch: patch, value: v }); return ok();
+            var L = get(PEN) || []; L.forEach(function (x, i) { if (x[c] == v) L[i] = guardPenalty(Object.assign({}, x, patch), x) }); set(PEN, L); log({ op: "update", table: table, patch: patch, value: v }); return ok();
           } };
         },
         delete: function () { return { match: function (q) {
@@ -213,7 +239,8 @@
           log({ op: "delete", table: table, value: v });
           if (table == "hall_seasons" && canHall()) { set(HSE, (get(HSE) || []).filter(function (x) { return x[c] != v })); set(HPH, (get(HPH) || []).filter(function (x) { return x.season != v })) } // on delete cascade
           if (table == "hall_photos" && canHall()) set(HPH, (get(HPH) || []).filter(function (x) { return x[c] != v }));
-          if (table == "penalties" && canFine()) set(PEN, (get(PEN) || []).filter(function (x) { return x[c] != v }));
+          if (table == "penalties") set(PEN, (get(PEN) || []).filter(function (x) { return x[c] != v || !(canCash() || canFine() && !x.paid) })); // Kasse jede, Captains nur offene
+          if (table == "cash_entries" && canCash()) set(CASH, (get(CASH) || []).filter(function (x) { return x[c] != v }));
           if (table == "penalty_catalog" && canCat()) set(CAT, (get(CAT) || []).filter(function (x) { return x[c] != v }));
           return ok();
         } } }

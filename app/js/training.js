@@ -1,4 +1,4 @@
-// Training: Leitung, An-/Abmeldung, Übersichten, Restaurant, Strafen
+// Training: Leitung, An-/Abmeldung, Übersichten, Restaurant, Strafenkasse (Strafen, Kassenbuch)
 // Trainingsleitung: jedes Training ausser dem Match Day leitet ein Spieler. Einteilen kann nur die Spielleitung;
 // alle anderen tragen unter „Meine Trainings“ nur sich selbst ein („Ich leite“/„Übernehmen“) oder wieder aus (der Server prüft das auch, keep_leads)
 // Torhüter sind pro Team markiert (t.gk), Gastspieler pro Training (x.gs = [{n, gk}])
@@ -147,7 +147,6 @@ if(ABF==k&&ABFW=="ov")h+=abForm(k);
 h+=guestField(x);
 h+=r.xe?'<div class="sp" style="margin-top:6px">Der Sommer Event zählt nicht zur Anwesenheit und braucht keine Leitung.</div>':go?'<div class="sp" style="margin-top:6px">Tippe auf einen Namen, um die Anwesenheit zu bestätigen. Nur bestätigte Anwesenheit zählt.</div>'
 :'<div class="sp" style="margin-top:6px">Anwesenheit bestätigen ist ab 6 Stunden vor Trainingsbeginn ('+wd(x.d)+', '+tstart(x)+') möglich.'+(edit?' Als '+(ROLE=="admin"?"Spielleitung":"Captain")+' kannst du Spieler hier an- und abmelden.':'')+'</div>';
-if(!r.xe)h+=penField(x);
 if(edit&&!r.xe)h+='<div class="sk"><div class="sp" style="margin-bottom:4px">Datum &amp; Beginn'+(r.md?' (Match Day)':'')+'</div><div class="two"><input class="t" type="date" data-tdt="1" value="'+x.d+'" aria-label="Datum"><input class="t" type="time" data-ttm="1" value="'+tstart(x)+'" aria-label="Beginn"></div>'+'</div><button class="add" data-tadd="1">+ Training hinzufügen</button>'+(r.md?'':'<button class="add del tdel" data-tdel="1">🗑 Dieses Training löschen …</button>');
 return h+'</div>'}
 // Monatsübersicht der An- und Abwesenheiten
@@ -179,10 +178,14 @@ var leg='<div class="rsg">'+S5.map(function(s){return '<div class="rsi"><i style
 return '<div class="card"><h3>'+t+'</h3><div class="kv"><span>Wir waren im Restaurant</span><b data-rtot>'+tot+'×</b></div><div class="sp" style="margin-bottom:6px">bei '+n+' Trainings bisher</div><div class="rsw">'+svg+leg+'</div>'
 +(L.length>5?'<button class="add" data-more="'+t+'" aria-expanded="'+!!open+'">'+(open?'▾ ':'▸ ')+'Alle Lokale ('+L.length+')</button>'+(open?L.map(function(r){return '<div class="row" data-ra><span class="rk">'+(1+L.filter(function(z){return z.v>r.v}).length)+'</span><span class="nm">🍽️ '+esc(r.n)+'</span><b>'+r.v+'×</b></div>'}).join(""):''):'')
 +'<button class="add" data-more="'+lv+'" aria-expanded="'+!!lo+'">'+(lo?'▾ ':'▸ ')+lv+'</button>'+(lo?V.slice(0,5).map(function(r){return '<div class="row" data-rv><span class="nm">🍽️ '+esc(r.x.r.trim())+'</span><span class="sp">'+wd(r.x.d)+'</span></div>'}).join(""):'')+'</div>'}
-// ── Strafen: pro Training / Match Day einem Spieler zugeordnet (Tabelle penalties, nicht öffentlich) ──
-// Eintragen, als bezahlt markieren, löschen: Strafenchef, Captains, Spielleitung (serverseitig per RLS). Lesen: alle Mitglieder.
-var STRAF=false,PEN=null,PND={p:"",g:"",b:""};
+// ── Strafenkasse (eigener Reiter, #203): Strafen erfassen, als bezahlt markieren, Kassenbuch ──
+// Strafen (Tabelle penalties, nicht öffentlich) gehören zu einem Training / Match Day. Lesen: alle Mitglieder. Erfassen: Strafenchef, Captains,
+// Spielleitung. Als bezahlt markieren und bezahlte Strafen löschen: nur die Kasse (Strafenchef, Spielleitung), Captains löschen nur offene.
+// Kassenbuch (Tabelle cash_entries): nur die Kasse. Kassenstand = bezahlte Strafen + Einzahlungen − Auszahlungen; „bezahlt“ bucht nichts zusätzlich.
+// Serverseitig per RLS und den Triggern guard_penalty/guard_cash_entry (Datum der Bezahlung, erfasst von).
+var STRAF=false,PEN=null,PND={p:"",g:"",b:""},PFL="o",CASH=null,CBD={k:"ein",a:"",n:""};
 function canFine(){return STRAF||canTeam()}
+function canCash(){return ROLE=="admin"||STRAF}
 function chf(v){return "CHF "+(+v).toFixed(2)}
 function penAmt(x){return x.item?esc(x.item):chf(x.amount)} // Sachstrafe (z. B. Kiste Bier) oder Geldbetrag
 // Strafenkatalog (Tabelle penalty_catalog): pflegen dürfen Spielleitung und Strafenchef, auswählen alle, die Strafen eintragen
@@ -192,16 +195,51 @@ function catCard(){if(!me)return "";var L=cat(),ed=canCat();if(!ed&&!L.length)re
 +(L.map(function(c){if(CATE==c.id)return '<form id="cate" class="pen sk" data-id="'+c.id+'"><input class="t" name="g" aria-label="Grund" value="'+esc(c.reason)+'" maxlength="120" required><input class="t" name="b" type="number" inputmode="decimal" min="0" max="1000" step="0.5" aria-label="Betrag in CHF" placeholder="CHF" value="'+(c.item?'':+c.amount)+'"><input class="t" name="i" aria-label="Sachstrafe" placeholder="oder Sachstrafe, z. B. Kiste Bier" maxlength="60" value="'+esc(c.item||"")+'"><div class="two"><button class="add">Speichern</button><button type="button" class="add sec" data-catedit="">Abbrechen</button></div></form>';
 return '<div class="row catr"><span class="nm wr">'+esc(c.reason)+'</span><b class="'+(c.item?'sp catitem':'catamt')+'">'+(c.item?esc(c.item):'CHF '+(+c.amount))+'</b>'+(ed?'<button class="x" data-catedit="'+c.id+'" aria-label="'+esc(c.reason)+' bearbeiten">✎</button><button class="bd" data-catdel="'+c.id+'" aria-label="'+esc(c.reason)+' löschen">🗑</button>':'')+'</div>'}).join("")||'<div class="sp" style="margin-top:6px">Noch keine Einträge.</div>')
 +(ed?'<form id="catf" class="pen"><input class="t" name="g" aria-label="Grund" placeholder="Grund, z. B. zu spät" maxlength="120" required><input class="t" name="b" type="number" inputmode="decimal" min="0" max="1000" step="0.5" aria-label="Betrag in CHF" placeholder="CHF"><input class="t" name="i" aria-label="Sachstrafe" placeholder="oder Sachstrafe, z. B. Kiste Bier" maxlength="60"><button class="add">+ Eintrag</button></form>':'')+'</div>'}
-function pens(){if(PEN==null&&sb&&me){PEN=[];sb.from("penalties").select("id,d,player,reason,amount,item,paid").order("created_at").then(function(r){PEN=r.data||[];render()})}return PEN||[]}
+var PSEL="id,d,player,reason,amount,item,paid,paid_on";
+function pens(){if(PEN==null&&sb&&me){PEN=[];sb.from("penalties").select(PSEL).order("created_at").then(function(r){PEN=r.data||[];render()})}return PEN||[]}
+// Nach einer Änderung neu laden, ohne die Liste zwischendurch zu leeren
+function penReload(){sb.from("penalties").select(PSEL).order("created_at").then(function(r){if(!r.error)PEN=r.data||[];render()})}
 function reasons(){var c={};pens().forEach(function(p){c[p.reason]=(c[p.reason]||0)+1});return Object.keys(c).sort(function(a,b){return c[b]-c[a]||a.localeCompare(b,"de")})}
 function lastAmt(g){var L=pens().filter(function(x){return x.reason==g});return L.length?String(+L[L.length-1].amount):""}
-function penField(x){if(!me)return "";var L=pens().filter(function(p){return p.d==x.d}),can=canFine();if(!L.length&&!can)return "";
-return '<div class="sk"><div class="sp" style="margin-bottom:4px">⚖️ Strafen</div>'+L.map(function(p){return '<div class="row pnr"><span class="nm">'+esc(p.player)+' <span class="sp">'+esc(p.reason)+'</span></span><b class="'+(p.paid?"sp":"fl")+'">'+penAmt(p)+'</b>'
-+(can?'<button class="x" style="font-size:12px" data-pnpay="'+p.id+'">'+(p.paid?"✓ bezahlt":"offen")+'</button><button class="bd" data-pndel="'+p.id+'" aria-label="Strafe löschen">🗑</button>':(p.paid?' <span class="sp">✓ bezahlt</span>':''))+'</div>'}).join("")
-+(can?'<form id="pen" class="pen"><select class="t" name="p" aria-label="Spieler" required><option value="">– Spieler –</option>'+allP().map(function(p){return '<option'+(PND.p==p?" selected":"")+'>'+esc(p)+'</option>'}).join("")+'</select>'
+// Rappen statt Franken rechnen (keine Rundungsfehler beim Summieren)
+function rp(v){return Math.round(+v*100)}
+function its(o){return Object.keys(o).map(function(k){return o[k]+"× "+esc(k)}).join(", ")}
+function dts(t){var d=new Date(t);return isNaN(d)?"":String(d.getDate()).padStart(2,"0")+"."+String(d.getMonth()+1).padStart(2,"0")+"."+d.getFullYear()}
+function paidTxt(p){return p.paid?"✓ bezahlt"+(p.paid_on?" "+fd(p.paid_on).slice(0,6):""):"offen"}
+// Kassenstand: bezahlte Geldstrafen + Einzahlungen − Auszahlungen (Sachstrafen zählen nicht)
+function kasseStand(){var o=0,b=0,e=0,a=0,it={};pens().forEach(function(p){if(p.item){if(!p.paid)it[p.item]=(it[p.item]||0)+1;return}if(p.paid)b+=rp(p.amount);else o+=rp(p.amount)});
+cash().forEach(function(c){if(c.kind=="aus")a+=rp(c.amount);else e+=rp(c.amount)});return {o:o/100,b:b/100,e:e/100,a:a/100,k:(b+e-a)/100,it:it}}
+function kasseSum(){var s=kasseStand(),cc=canCash(),mine=0;pens().forEach(function(p){if(p.player==PLAYER&&!p.paid&&!p.item)mine+=rp(p.amount)});
+return '<div class="card" id="kasse"><h3>Strafenkasse</h3><div class="kv"><span>Offene Strafen</span><b class="'+(s.o?"fl":"sp")+'" data-ksum="o">'+chf(s.o)+'</b></div>'+(its(s.it)?'<div class="kv"><span>Offene Sachstrafen</span><b>'+its(s.it)+'</b></div>':'')
++'<div class="kv"><span>Bezahlte Strafen</span><b data-ksum="b">'+chf(s.b)+'</b></div>'+(PLAYER&&mine?'<div class="kv lme"><span>Davon offen bei dir</span><b class="fl">'+chf(mine/100)+'</b></div>':'')
++(cc?'<div class="kv"><span>Einzahlungen</span><b data-ksum="e">+ '+chf(s.e)+'</b></div><div class="kv"><span>Auszahlungen</span><b data-ksum="a">− '+chf(s.a)+'</b></div><div class="kv kst"><span>Kassenstand</span><b data-ksum="k"'+(s.k<0?' class="fl"':'')+'>'+chf(s.k)+'</b></div>'
++'<div class="sp">Kassenstand = bezahlte Strafen + Einzahlungen − Auszahlungen. Als bezahlt markierte Strafen zählen automatisch, ohne eigene Buchung.</div>':'')+'</div>'}
+// Strafe erfassen: Training wählen (vergangene und heutige, neueste zuerst), Spieler, Grund aus dem Katalog oder frei
+function penDates(){var L=allTr().filter(function(r){return !r.xe}),P=L.filter(function(r){return r.x.d<=TD});return (P.length?P:L.slice(0,1)).map(function(r){return r.x.d}).filter(function(d,i,a){return a.indexOf(d)==i}).reverse()}
+function penAdd(){if(!me||!canFine())return "";var D=penDates();if(!D.length)return "";if(D.indexOf(PND.d)<0)PND.d=D[0];
+return '<div class="card"><h3>Strafe erfassen</h3><form id="pen" class="pen"><select class="t" name="d" aria-label="Training">'+D.map(function(d){return '<option value="'+d+'"'+(PND.d==d?" selected":"")+'>'+wd(d)+'</option>'}).join("")+'</select>'
++'<select class="t" name="p" aria-label="Spieler" required><option value="">– Spieler –</option>'+allP().map(function(p){return '<option'+(PND.p==p?" selected":"")+'>'+esc(p)+'</option>'}).join("")+'</select>'
 +(cat().length?'<select class="t" name="k" aria-label="Strafe aus dem Katalog"><option value="">– aus dem Strafenkatalog –</option>'+cat().map(function(c){return '<option value="'+c.id+'"'+(String(PND.k)==String(c.id)?" selected":"")+'>'+esc(c.reason)+' · '+penAmt(c)+'</option>'}).join("")+'</select>':'')
 +'<input class="t" name="g" list="pgr" aria-label="Grund" placeholder="Grund, z. B. zu spät" maxlength="120" required value="'+esc(PND.g)+'"><datalist id="pgr">'+reasons().map(function(g){return '<option value="'+esc(g)+'">'}).join("")+'</datalist>'
-+'<input class="t" name="b" type="number" inputmode="decimal" min="0" max="1000" step="0.5" aria-label="Betrag in CHF" placeholder="CHF" required value="'+esc(PND.b)+'"'+(PND.i?' hidden':'')+'>'+(PND.i?'<b class="pitem">'+esc(PND.i)+'</b>':'')+'<button class="add">+ Strafe</button></form>':'')+'</div>'}
++'<input class="t" name="b" type="number" inputmode="decimal" min="0" max="1000" step="0.5" aria-label="Betrag in CHF" placeholder="CHF" required value="'+esc(PND.b)+'"'+(PND.i?' hidden':'')+'>'+(PND.i?'<b class="pitem">'+esc(PND.i)+'</b>':'')+'<button class="add">+ Strafe</button></form></div>'}
+// Strafenliste: Offen / Bezahlt / Alle, neueste zuerst; die Kasse markiert bezahlt (mit Datum) und wieder offen
+function penList(){if(!me)return "";var all=pens();if(!all.length)return "";var cc=canCash(),cf=canFine(),f=PFL,no=all.filter(function(p){return !p.paid}).length,
+L=all.filter(function(p){return f=="a"||(f=="b")==!!p.paid}).sort(function(a,b){return a.d<b.d?1:a.d>b.d?-1:b.id-a.id}),t="Strafenliste",open=MORE[t],shown=open?L:L.slice(0,10);
+return '<div class="card" id="pliste"><h3>'+t+'</h3><div class="chips" style="padding:0 0 6px">'+[["o","Offen ("+no+")"],["b","Bezahlt ("+(all.length-no)+")"],["a","Alle"]].map(function(c){return '<button class="chip'+(f==c[0]?" on":"")+'" data-pfl="'+c[0]+'">'+c[1]+'</button>'}).join("")+'</div>'
++(shown.map(function(p){return '<div class="row pnr"><span class="nm wr">'+esc(p.player)+' <span class="sp">'+fd(p.d)+' · '+esc(p.reason)+'</span></span><b class="'+(p.paid?"sp":"fl")+'">'+penAmt(p)+'</b>'
++(cc?'<button class="x pnpay" data-pnpay="'+p.id+'" aria-label="'+(p.paid?'Wieder als offen markieren':'Als bezahlt markieren')+'">'+paidTxt(p)+'</button>':'<span class="sp pnst">'+paidTxt(p)+'</span>')
++(cc||cf&&!p.paid?'<button class="bd" data-pndel="'+p.id+'" aria-label="Strafe löschen">🗑</button>':'')+'</div>'}).join("")||'<div class="sp">Keine '+(f=="b"?"bezahlten":"offenen")+' Strafen.</div>')
++(L.length>10?'<button class="add" data-more="'+t+'">'+(open?'Weniger zeigen':'Zeige mehr ('+L.length+')')+'</button>':'')+'</div>'}
+// Kassenbuch: nur Strafenchef und Spielleitung. Einzahlung oder Auszahlung mit Betrag und Bemerkung; Datum und „erfasst von“ setzt der Server.
+// Korrigieren = falsche Buchung löschen und neu buchen.
+function cash(){if(CASH==null&&sb&&me&&canCash()){CASH=[];sb.from("cash_entries").select("id,kind,amount,note,by_name,created_at").order("created_at").then(function(r){CASH=r.data||[];render()})}return canCash()?CASH||[]:[]}
+function cashCard(){if(!me||!canCash())return "";var L=cash().slice().reverse();
+return '<div class="card" id="kbuch"><h3>Kassenbuch</h3><div class="sp">Ein- und Auszahlungen ausserhalb der Strafen, z. B. Anfangsbestand oder Auszahlung für den Winterevent. Sichtbar nur für Strafenchef und Spielleitung.</div>'
++'<form id="cashf" class="pen" novalidate><select class="t" name="k" aria-label="Art der Buchung">'+[["ein","Einzahlung"],["aus","Auszahlung"]].map(function(o){return '<option value="'+o[0]+'"'+(CBD.k==o[0]?" selected":"")+'>'+o[1]+'</option>'}).join("")+'</select>'
++'<input class="t" name="n" aria-label="Bemerkung" placeholder="Bemerkung, z. B. Winterevent" maxlength="200" value="'+esc(CBD.n)+'"><input class="t" name="a" inputmode="decimal" aria-label="Betrag in CHF" placeholder="CHF" maxlength="9" value="'+esc(CBD.a)+'"><button class="add">+ Buchen</button></form>'
++(L.map(function(c){var aus=c.kind=="aus";return '<div class="row kbr"><span class="nm wr">'+esc(c.note)+' <span class="sp">'+(aus?"Auszahlung":"Einzahlung")+' · '+dts(c.created_at)+(c.by_name?' · '+esc(c.by_name):'')+'</span></span><b class="'+(aus?"fl":"")+'">'+(aus?"− ":"+ ")+chf(c.amount)+'</b><button class="bd" data-cashdel="'+c.id+'" aria-label="Buchung löschen">🗑</button></div>'}).join("")||'<div class="sp" style="margin-top:6px">Noch keine Buchungen.</div>')+'</div>'}
+// Reiter Strafenkasse (nur Mitglieder)
+function kasse(){if(!me)return "";return kasseSum()+penAdd()+penList()+cashCard()+penBoard()+penStats()+catCard()}
 // Übersicht pro Spieler: offen / total, Top 5 + „Zeige mehr“
 function penBoard(){if(!me)return "";var c={};pens().forEach(function(p){var z=c[p.player]=c[p.player]||{o:0,t:0,it:{}};if(p.item){if(!p.paid)z.it[p.item]=(z.it[p.item]||0)+1;return}z.t+=+p.amount;if(!p.paid)z.o+=+p.amount});
 var items=function(o){return Object.keys(o).map(function(k){return o[k]+"× "+esc(k)}).join(", ")},allIt={};Object.keys(c).forEach(function(n){Object.keys(c[n].it).forEach(function(k){allIt[k]=(allIt[k]||0)+c[n].it[k]})});
@@ -227,7 +265,19 @@ sb.from("penalty_catalog").update({reason:g,amount:a,item:it||null}).eq("id",+f.
 document.addEventListener("input",penForm);document.addEventListener("change",penForm);
 document.addEventListener("submit",function(e){if(e.target.id!="pen")return;e.preventDefault();var B=e.target.querySelector("button.add"),a=parseFloat(String(PND.b).replace(",","."));
 if(!PND.p||!PND.g.trim()||!(a>=0)){alert("Bitte Spieler, Grund und Betrag angeben.");return}B.disabled=true;
-sb.from("penalties").insert({d:trAt(TSEL).x.d,player:PND.p,reason:PND.g.trim(),amount:PND.i?0:a,item:PND.i||null}).then(function(r){B.disabled=false;if(r.error){alert("Strafe konnte nicht gespeichert werden: "+r.error.message);return}PND={p:"",g:"",b:"",i:""};PEN=null;render()})});
+sb.from("penalties").insert({d:PND.d,player:PND.p,reason:PND.g.trim(),amount:PND.i?0:a,item:PND.i||null}).then(function(r){B.disabled=false;if(r.error){alert("Strafe konnte nicht gespeichert werden: "+r.error.message);return}PND={d:PND.d,p:"",g:"",b:"",i:""};penReload()})});
+document.addEventListener("click",function(e){var c=e.target.closest("[data-pfl]");if(!c)return;PFL=c.dataset.pfl;render()});
 document.addEventListener("click",function(e){var b=e.target.closest("[data-pnpay],[data-pndel]");if(!b)return;
-if(b.dataset.pnpay){var p=pens().filter(function(x){return x.id==b.dataset.pnpay})[0];p.paid=!p.paid;render();sb.from("penalties").update({paid:p.paid}).eq("id",p.id).then(function(r){if(r.error){p.paid=!p.paid;alert(r.error.message);render()}});return}
-if(!confirm("Strafe löschen?"))return;sb.from("penalties").delete().eq("id",+b.dataset.pndel).then(function(r){if(r.error){alert(r.error.message);return}PEN=null;render()})});
+var p=pens().filter(function(x){return x.id==(b.dataset.pnpay||b.dataset.pndel)})[0];if(!p)return;var was=p.paid,wo=p.paid_on,txt=p.player+" ("+p.reason+", "+(p.item||chf(p.amount))+")";
+if(b.dataset.pnpay){if(was&&!confirm("Strafe von "+txt+" wieder als offen markieren?"))return;p.paid=!was;p.paid_on=p.paid?TD:null;render();
+sb.from("penalties").update({paid:p.paid}).eq("id",p.id).then(function(r){if(r.error){p.paid=was;p.paid_on=wo;alert(r.error.message);render();return}penReload()});return}
+if(!confirm("Strafe löschen?"+(was&&!p.item?"\n\nSie ist als bezahlt markiert: Der Kassenstand sinkt um "+chf(p.amount)+".":"")))return;sb.from("penalties").delete().eq("id",p.id).then(function(r){if(r.error){alert(r.error.message);return}penReload()})});
+function cashForm(e){var f=e.target.form;if(!f||f.id!="cashf"||!e.target.name)return;CBD[e.target.name]=e.target.value}
+document.addEventListener("input",cashForm);document.addEventListener("change",cashForm);
+document.addEventListener("submit",function(e){if(e.target.id!="cashf")return;e.preventDefault();var f=e.target,k=f.elements.k.value,as=String(f.elements.a.value).trim().replace(",","."),a=+as,n=f.elements.n.value.trim();
+if(k!="ein"&&k!="aus")return;if(!/^\d{1,5}(\.\d{1,2})?$/.test(as)||!(a>0)||a>10000){alert("Bitte einen Betrag zwischen CHF 0.01 und CHF 10000.00 mit höchstens zwei Nachkommastellen angeben.");return}
+if(!n){alert("Bitte eine Bemerkung angeben.");return}var B=f.querySelector("button.add");B.disabled=true;
+sb.from("cash_entries").insert({kind:k,amount:a,note:n.slice(0,200)}).then(function(r){B.disabled=false;if(r.error){alert("Buchung konnte nicht gespeichert werden: "+r.error.message);return}CBD={k:k,a:"",n:""};CASH=null;render()})});
+document.addEventListener("click",function(e){var b=e.target.closest("[data-cashdel]");if(!b)return;var c=cash().filter(function(x){return String(x.id)==b.dataset.cashdel})[0];if(!c)return;
+if(!confirm((c.kind=="aus"?"Auszahlung":"Einzahlung")+" „"+c.note+"“ ("+chf(c.amount)+") löschen?\n\nDer Kassenstand ändert sich entsprechend. Zum Korrigieren danach neu buchen."))return;
+sb.from("cash_entries").delete().eq("id",c.id).then(function(r){if(r.error){alert(r.error.message);return}CASH=null;render()})});

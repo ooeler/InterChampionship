@@ -28,13 +28,13 @@ function a11yAcc(){document.querySelectorAll("#app h3[data-acc],#app h3[data-tg]
 var PDN=0,INCHG=false,RLATER=false;function pRel(){PDN=0;if(RLATER)render()}
 document.addEventListener("mousedown",function(){PDN=Date.now()},true);document.addEventListener("mouseup",function(){setTimeout(pRel,0)},true);addEventListener("click",pRel);
 document.addEventListener("change",function(e){var t=e.target;INCHG=t.tagName=="TEXTAREA"||t.tagName=="INPUT"&&/^(text|search|email|url|tel|number|)$/.test(t.getAttribute("type")||"")},true);addEventListener("change",function(){INCHG=false});
-function render(){if(INCHG&&PDN&&Date.now()-PDN<5000){RLATER=true;return}RLATER=false;var FK=focusKey();CRW=null;SK=null;if(PUB&&tab!="info"&&tab!="hall")tab="rang";if(tab=="team"&&!me)tab="rang";var h=viewBar()+(NEWER?'<div class="card upd"><h3>Neue Version verfügbar</h3><div class="sp">Die Daten wurden mit einer neueren App-Version gespeichert. Bitte neu laden, damit nichts verloren geht. Bis dahin werden keine Änderungen gespeichert.</div><button class="add" data-reload="1">Jetzt neu laden</button></div>':'')+(tab=="spiel"?spiel():tab=="rang"?rang():tab=="info"?info():tab=="train"?training():tab=="hall"?hall():teams());
+function render(){if(INCHG&&PDN&&Date.now()-PDN<5000){RLATER=true;return}RLATER=false;var FK=focusKey();CRW=null;SK=null;if(PUB&&tab!="info"&&tab!="hall")tab="rang";if((tab=="team"||tab=="kasse")&&!me)tab="rang";var h=viewBar()+(NEWER?'<div class="card upd"><h3>Neue Version verfügbar</h3><div class="sp">Die Daten wurden mit einer neueren App-Version gespeichert. Bitte neu laden, damit nichts verloren geht. Bis dahin werden keine Änderungen gespeichert.</div><button class="add" data-reload="1">Jetzt neu laden</button></div>':'')+(tab=="spiel"?spiel():tab=="rang"?rang():tab=="info"?info():tab=="train"?training():tab=="hall"?hall():tab=="kasse"?kasse():teams());
 var app=document.getElementById("app");app.innerHTML=h;if(tab!=LTAB){app.classList.remove("fx");void app.offsetWidth;app.classList.add("fx");LTAB=tab}
 if(MOREN!=null){app.querySelectorAll(".card").forEach(function(c){var h3=c.querySelector("h3");if(h3&&h3.textContent==MOREN)c.querySelectorAll(".row").forEach(function(r,i){if(i>=5)r.classList.add("nw")})});MOREN=null}
 balls();ovl();var smc=document.getElementById("smc");if(smc)drawSM(smc,S.m[cur]);if(tab=="rang")document.querySelectorAll("#app .card").forEach(function(c,i){c.querySelector("h3").dataset.tg=i;if(cl[i])c.classList.add("cl")});slide();
 document.getElementById("hi").innerHTML=hello();document.getElementById("lo").title=me&&me.email?"Angemeldet als "+me.email:"";
 document.getElementById("lo").hidden=PUB;document.getElementById("li").hidden=!PUB;document.getElementById("hi").hidden=PUB;document.getElementById("nav").hidden=false;document.body.classList.toggle("nonav",false);
-document.getElementById("nav").innerHTML=[["spiel","⚡","Spieltag"],["train",BALL,"Training"],["rang","🏆","Rangliste"],["team","👥","Teams"],["info","ℹ️","Infos"],["hall","🏛️","Hall"]].filter(function(x){return !PUB||x[0]=="rang"||x[0]=="info"||x[0]=="hall"}).map(function(x){return '<button class="'+(tab==x[0]?"on":"")+'" data-tab="'+x[0]+'"><i>'+x[1]+'</i>'+x[2]+'</button>'}).join("");
+document.getElementById("nav").innerHTML=[["spiel","⚡","Spieltag"],["train",BALL,"Training"],["rang","🏆","Rangliste"],["team","👥","Teams"],["kasse","💰","Kasse"],["info","ℹ️","Infos"],["hall","🏛️","Hall"]].filter(function(x){return !PUB||x[0]=="rang"||x[0]=="info"||x[0]=="hall"}).map(function(x){return '<button class="'+(tab==x[0]?"on":"")+'" data-tab="'+x[0]+'"><i>'+x[1]+'</i>'+x[2]+'</button>'}).join("");var nv=document.getElementById("nav");nv.classList.toggle("n7",nv.children.length>6);
 document.getElementById("sub").textContent=S.t[0].n+" vs "+S.t[1].n;document.getElementById("h1").innerHTML='Herren Inter <span>'+esc(S.sn)+'</span>';var cg=document.getElementById("clogo");cg.hidden=!S.logo;if(S.logo)cg.src=img(S.logo);logoShow();document.title="Herren Inter "+S.sn;
 document.querySelectorAll(".chips").forEach(function(c){var o=c.querySelector(".on");if(o)c.scrollLeft=o.offsetLeft-c.offsetLeft-(c.clientWidth-o.offsetWidth)/2});
 a11yAcc();if(FK){var fe=document.querySelector(FK);if(fe)fe.focus({preventScroll:true})}}
@@ -71,7 +71,7 @@ if(D.lo){umTog(false);PROF=null;PROFE=false;if(!confirm("Abmelden?"))return;if(!
 // Offene Änderung zuerst speichern; klappt das nicht, nachfragen statt sie still zu verwerfen
 clearTimeout(tm);tm=null;push().then(null,function(){}).then(function(){if(isDirty()&&!confirm("Es gibt ungespeicherte Änderungen, die gerade nicht gespeichert werden konnten (z. B. keine Verbindung).\n\nTrotzdem abmelden? Die Änderungen gehen dann verloren."))return;logout()});return}
 if(D.sm){SM=!SM}
-else if(D.tab){SPED=-1;TED=-1;PROF=null;if(D.tab=="train"&&tab!="train"){PEN=null;ABS=null}if(D.tab=="hall"&&tab!="hall"){HS=null;HP={};HLB=null}tab=D.tab;scrollTo(0,0)}else if(D.c){cur=+D.c;SPED=-1;ot=nxt(S.m[cur])}
+else if(D.tab){SPED=-1;TED=-1;PROF=null;if(D.tab=="train"&&tab!="train")ABS=null;if(D.tab=="kasse"&&tab!="kasse"){PEN=null;CASH=null;CAT=null}if(D.tab=="hall"&&tab!="hall"){HS=null;HP={};HLB=null}tab=D.tab;scrollTo(0,0)}else if(D.c){cur=+D.c;SPED=-1;ot=nxt(S.m[cur])}
 else if(D.ot!=null){ot=ot===+D.ot?-1:+D.ot}
 else if(D.ab!=null){var ab=S.m[cur].tr[+D.ab].p,q=ab.indexOf(D.p);q<0?ab.push(D.p):ab.splice(q,1);save()}
 else if(D.dtr!=null){if(confirm("Training löschen?")){S.m[cur].tr.splice(+D.dtr,1);ot=-1;save()}}
@@ -110,7 +110,7 @@ var B=[].slice.call(document.querySelectorAll("#nav [data-tab]")),i=B.findIndex(
 // Beim Abmelden und wenn ohne Neuladen eine andere Person angemeldet wird (start), damit nichts der vorherigen sichtbar bleibt.
 function resetUser(){ROLE="player";PLAYER=null;PREV=null;REAL={role:"player",resto:false,strafen:false,trainer:false};TRAINER=false;RESTO=false;STRAF=false;NOTIFY=false;LEADCC=true;
 MEM=null;HIST=null;INVL=null;INVK=null;INVM="";INVD={player:"",role:"player"};FBL=null;FBM=null;FBD={kind:"idee",title:"",text:""};
-PEN=null;PND={p:"",g:"",b:""};CAT=null;CATE=null;ABS=null;TCH=null;ABF=null;ABFW="";ABFS="off";ABFP=null;
+PEN=null;PND={p:"",g:"",b:""};PFL="o";CASH=null;CBD={k:"ein",a:"",n:""};CAT=null;CATE=null;ABS=null;TCH=null;ABF=null;ABFW="";ABFS="off";ABFP=null;
 PRF=null;PSE=null;PSH=null;PROF=null;PROFE=false;TED=-1;TERM=false;SPED=-1;HE=null;HLB=null;HLG=null;
 SM=false;SMI=[null,null,null];SMT="HERREN INTER";KANT={};KWAIT=false}
 // Aus der App abmelden: lokale Daten und Rollen zurücksetzen, Push-Abo dieses Geräts entfernen

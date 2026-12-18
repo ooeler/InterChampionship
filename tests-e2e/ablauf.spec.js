@@ -261,6 +261,46 @@ test("Spieler darf Teams, Rollen und Strafen nicht ändern (serverseitig)", asyn
   expect((await state()).info).toBeUndefined();
 });
 
+test("Strafenkasse: Spieler und Captains sehen kein Kassenbuch, buchen nichts und markieren nichts als bezahlt (serverseitig)", async () => {
+  const anon = await rest("/rest/v1/cash_entries?select=id", { key: ANON });
+  expect(anon.status).not.toBe(200);
+  const k = await rest("/rest/v1/cash_entries", { method: "POST", body: { kind: "ein", amount: 50, note: "Startbestand" } });
+  expect(k.status).toBe(201);
+  const p = await rest("/rest/v1/penalties", { method: "POST", body: [{ d: "2026-10-21", player: "Tobias Keller", reason: "e2e offen", amount: 5 }, { d: "2026-10-21", player: "Tobias Keller", reason: "e2e bezahlt", amount: 7, paid: true, paid_on: "2026-10-22" }] });
+  expect(p.status).toBe(201);
+  const [offen, bezahlt] = p.data.map((x) => x.id);
+  const versuche = () => player.evaluate(async ([offen, bezahlt]) => ({
+    lesen: (await sb.from("cash_entries").select("id")).data,
+    buchen: (await sb.from("cash_entries").insert({ kind: "aus", amount: 50, note: "Bier" })).error?.message,
+    weg: (await sb.from("cash_entries").delete().gt("id", 0)).error?.message ?? "ok",
+    bezahlt: (await sb.from("penalties").update({ paid: true }).eq("id", offen)).error?.message ?? "ok",
+    offen: (await sb.from("penalties").update({ paid: false }).eq("id", bezahlt)).error?.message ?? "ok",
+    loeschen: (await sb.from("penalties").delete().eq("id", bezahlt)).error?.message ?? "ok",
+    kasse: (await sb.rpc("can_cash")).data,
+  }), [offen, bezahlt]);
+  const pruefen = async () => {
+    const r = await versuche();
+    expect(r.lesen).toEqual([]);
+    expect(r.buchen).toContain("row-level security");
+    expect(r.kasse).toBe(false);
+    expect((await rest("/rest/v1/cash_entries?select=note")).data).toEqual([{ note: "Startbestand" }]);
+    expect((await rest("/rest/v1/penalties?select=id,paid,paid_on&reason=like.e2e*&order=id")).data).toEqual([{ id: offen, paid: false, paid_on: null }, { id: bezahlt, paid: true, paid_on: "2026-10-22" }]);
+  };
+  try {
+    await pruefen(); // Spieler
+    await rest("/rest/v1/members?user_id=eq." + playerId, { method: "PATCH", body: { role: "captain" } });
+    await pruefen(); // Captain: erfasst Strafen, aber immer offen; löscht nur offene
+    const neu = await player.evaluate(async () => (await sb.from("penalties").insert({ d: "2026-10-21", player: "Tobias Keller", reason: "e2e captain", amount: 3, paid: true, paid_on: "2020-01-01", created_by: null }).select("paid,paid_on,created_by").single()));
+    expect(neu.error).toBeNull();
+    expect(neu.data).toEqual({ paid: false, paid_on: null, created_by: playerId });
+    expect(await player.evaluate(async (id) => (await sb.from("penalties").delete().eq("id", id).select("id")).data.length, offen)).toBe(1);
+  } finally {
+    await rest("/rest/v1/members?user_id=eq." + playerId, { method: "PATCH", body: { role: "player" } });
+    await rest("/rest/v1/penalties?reason=like.e2e*", { method: "DELETE" });
+    await rest("/rest/v1/cash_entries?id=gt.0", { method: "DELETE" });
+  }
+});
+
 test("Event-Daten: nur Spielleitung und Captains ändern sie, ungültige abgelehnt, öffentlich sichtbar (serverseitig)", async () => {
   const vorher = await state();
   const send = (page, patch) => page.evaluate(async (patch) => {
@@ -385,7 +425,7 @@ test("Spielleitung macht den Spieler zum Strafenchef – danach darf er Strafen 
   await expect.poll(async () => (await rest("/rest/v1/members?user_id=eq." + playerId + "&select=strafen")).data[0].strafen).toBe(true);
 
   await player.reload();
-  await player.click("nav [data-tab=train]");
+  await player.click("nav [data-tab=kasse]");
   const f = player.locator("form#pen");
   await f.locator("select[name=p]").selectOption("Tobias Keller");
   await f.locator("input[name=g]").fill("zu spät");
@@ -394,8 +434,8 @@ test("Spielleitung macht den Spieler zum Strafenchef – danach darf er Strafen 
   await expect.poll(async () => (await rest("/rest/v1/penalties?select=player,reason,amount")).data).toEqual([{ player: "Tobias Keller", reason: "zu spät", amount: 5 }]);
 });
 
-test("Strafenchef pflegt den Strafenkatalog im Teams-Tab, Spieler ohne Rolle nicht", async () => {
-  await player.click("nav [data-tab=team]"); await teamsOffen(player);
+test("Strafenchef pflegt den Strafenkatalog im Reiter Kasse, Spieler ohne Rolle nicht", async () => {
+  await player.click("nav [data-tab=kasse]"); await teamsOffen(player);
   const f = player.locator("form#catf");
   await f.locator("input[name=g]").fill("Handy im Training");
   await f.locator("input[name=b]").fill("10");
@@ -413,6 +453,50 @@ test("Strafenchef pflegt den Strafenkatalog im Teams-Tab, Spieler ohne Rolle nic
   await expect.poll(async () => (await rest("/rest/v1/penalty_catalog?reason=like.Handy*&select=reason,amount")).data).toEqual([{ reason: "Handy in der Garderobe", amount: 15 }]);
   // ohne Login: nicht lesbar
   expect((await rest("/rest/v1/penalty_catalog?select=id", { key: ANON })).status).not.toBe(200);
+});
+
+test("Strafenchef markiert als bezahlt (Datum vom Server) und führt das Kassenbuch", async () => {
+  const heute = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Zurich" }).format(new Date()); // JJJJ-MM-TT
+  await player.reload();
+  await player.click("nav [data-tab=kasse]");
+  await player.locator("#pliste .pnr", { hasText: "Tobias Keller" }).locator("[data-pnpay]").click();
+  await expect.poll(async () => (await rest("/rest/v1/penalties?select=paid,paid_on,paid_by&reason=eq.zu%20sp%C3%A4t")).data).toEqual([{ paid: true, paid_on: heute, paid_by: playerId }]);
+  // Datum und Person kommen vom Server, nicht vom Gerät
+  const fremd = await player.evaluate(async () => (await sb.from("penalties").update({ paid_on: "2020-01-01", paid_by: null }).eq("reason", "zu spät").select("paid_on,paid_by").single()).data);
+  expect(fremd).toEqual({ paid_on: heute, paid_by: playerId });
+
+  const f = player.locator("form#cashf");
+  await f.locator("select[name=k]").selectOption("ein");
+  await f.locator("input[name=a]").fill("20");
+  await f.locator("input[name=n]").fill("Spende Sponsor");
+  await f.locator("button.add").click();
+  await expect.poll(async () => (await rest("/rest/v1/cash_entries?select=kind,amount,note,by_name,created_by")).data).toEqual([{ kind: "ein", amount: 20, note: "Spende Sponsor", by_name: "Silvan Frey", created_by: playerId }]);
+  await expect(player.locator("#kasse [data-ksum=k]")).toHaveText("CHF 25.00"); // 5 bezahlt + 20 Einzahlung
+  const r = await player.evaluate(async () => {
+    const t = async (row) => (await sb.from("cash_entries").insert(row)).error?.code ?? "ok";
+    const gefaelscht = await sb.from("cash_entries").insert({ kind: "aus", amount: 1.5, note: "  Kreide  ", created_by: null, created_at: "2020-01-01T00:00:00Z", by_name: "Jemand" }).select("note,by_name,created_at").single();
+    return {
+      null: await t({ kind: "ein", amount: 0, note: "x" }), drei: await t({ kind: "ein", amount: 1.234, note: "x" }), viel: await t({ kind: "ein", amount: 10000.01, note: "x" }),
+      art: await t({ kind: "plus", amount: 1, note: "x" }), leer: await t({ kind: "aus", amount: 1, note: "   " }), lang: await t({ kind: "aus", amount: 1, note: "x".repeat(201) }),
+      aendern: (await sb.from("cash_entries").update({ amount: 999 }).gt("id", 0)).error?.code ?? "ok",
+      gefaelscht: gefaelscht.data, jahr: gefaelscht.data.created_at.slice(0, 4),
+    };
+  });
+  for (const k of ["null", "drei", "viel", "art", "leer", "lang"]) expect(r[k], k).toBe("23514"); // check_violation
+  expect(r.aendern).toBe("42501"); // keine Rechte zum Ändern: korrigieren = löschen und neu buchen
+  expect(r.gefaelscht).toMatchObject({ note: "Kreide", by_name: "Silvan Frey" });
+  expect(r.jahr).not.toBe("2020");
+  await player.reload();
+  await player.click("nav [data-tab=kasse]");
+  await expect(player.locator("#kasse [data-ksum=k]")).toHaveText("CHF 23.50");
+  player.once("dialog", (d) => d.accept());
+  await player.locator("#kbuch .kbr", { hasText: "Kreide" }).locator("[data-cashdel]").click();
+  await expect.poll(async () => (await rest("/rest/v1/cash_entries?select=note")).data).toEqual([{ note: "Spende Sponsor" }]);
+  // die Spielleitung sieht dasselbe Kassenbuch
+  await admin.reload();
+  await admin.click("nav [data-tab=kasse]");
+  await expect(admin.locator("#kbuch")).toContainText("Spende Sponsor");
+  await expect(admin.locator("#kasse [data-ksum=k]")).toHaveText("CHF 25.00");
 });
 
 test("Rolle Trainer: nur die Spielleitung vergibt sie, nur Trainer schalten ihre Kopie (serverseitig)", async () => {

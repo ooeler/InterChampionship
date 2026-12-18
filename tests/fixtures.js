@@ -84,9 +84,16 @@ async function login(page, user = USER) {
 }
 
 // Reiter Teams: alle Karten starten zugeklappt. Für Tests, die darin arbeiten, die Karten öffnen,
-// die früher standardmässig offen waren (Allgemein, Termine, Teams, Strafenkatalog, Einladen, ohne Konto).
+// die früher standardmässig offen waren (Allgemein, Termine, Teams, Einladen, ohne Konto; Strafenkatalog seit #203 im Reiter Kasse).
 async function teamsOffen(page) {
   await page.evaluate(() => { ["gen", "term", "tm0", "tm1", "cat", "inv", "na"].forEach((k) => { ACC[k] = true }); render() });
+}
+
+// Reiter Strafenkasse öffnen; der Strafenkatalog (zugeklappt) wird für Tests, die darin arbeiten, aufgeklappt
+async function kasseOffen(page) {
+  await page.click("nav [data-tab=kasse]");
+  await base.expect(page.locator("#kasse")).toBeVisible();
+  await page.evaluate(() => { ACC.cat = true; render() });
 }
 
 const test = base.test.extend({
@@ -103,4 +110,4 @@ const test = base.test.extend({
   },
 });
 
-module.exports = { test, expect: base.expect, setup, login, openLogin, USER, teamsOffen, saisonAnlegen, erwarteDialog, naechsterDialog, ruhig };
+module.exports = { test, expect: base.expect, setup, login, openLogin, USER, teamsOffen, kasseOffen, saisonAnlegen, erwarteDialog, naechsterDialog, ruhig };

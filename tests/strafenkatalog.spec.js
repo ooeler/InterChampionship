@@ -1,9 +1,11 @@
-const { test, expect, login, teamsOffen, erwarteDialog, naechsterDialog } = require("./fixtures");
+// Strafenkatalog – seit #203 im Reiter „Kasse“ (Strafenkasse) statt im Reiter Teams
+const { test, expect, login, kasseOffen, erwarteDialog, naechsterDialog } = require("./fixtures");
 
 const SPIELER = { email: "spieler@flyingpenguins.test", password: "spieler123" };
 const ADMIN = { email: "admin@flyingpenguins.test", password: "admin123" };
 const katalog = (page) => page.locator(".card", { has: page.locator("h3", { hasText: /^Strafenkatalog$/ }) });
-const overview = (page) => page.locator(".card", { has: page.locator("h3", { hasText: "Übersicht pro Training" }) });
+const erfassen = (page) => page.locator(".card", { has: page.locator("h3", { hasText: /^Strafe erfassen$/ }) });
+const teams = (page) => page.click("nav [data-tab=team]");
 const cat = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("__mock_cat") || "[]"));
 const pens = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("__mock_pen") || "[]"));
 
@@ -20,10 +22,10 @@ async function addEntry(page, reason, amount) {
 }
 
 test.describe("Strafenkatalog", () => {
-  test("Spielleitung erstellt, ändert und löscht Einträge im Teams-Tab", async ({ page }) => {
+  test("Spielleitung erstellt, ändert und löscht Einträge im Reiter Kasse", async ({ page }) => {
     await seed(page);
     await login(page, ADMIN);
-    await page.click("nav [data-tab=team]"); await teamsOffen(page);
+    await kasseOffen(page);
     await expect(katalog(page)).toContainText("Noch keine Einträge.");
     await addEntry(page, "zu spät", 5);
     await addEntry(page, "Handy im Training", 10);
@@ -62,28 +64,28 @@ test.describe("Strafenkatalog", () => {
     expect((await cat(page)).map((c) => c.reason)).toEqual(["zu spät gekommen"]);
   });
 
-  test("Strafenchef sieht im Teams-Tab Katalog und Statistiken und darf den Katalog pflegen", async ({ page }) => {
+  test("Strafenchef sieht in der Kasse Katalog und Statistiken und darf den Katalog pflegen; im Teams-Tab nur die Teams", async ({ page }) => {
     await seed(page);
     await page.evaluate(() => localStorage.setItem("__mock_strafen", "1"));
     await login(page, SPIELER);
-    await page.click("nav [data-tab=team]"); await teamsOffen(page);
-    await expect(page.locator("main .card > h3")).toHaveText(["Strafenkatalog", /Spieler$/, /Spieler$/, /^Trainingsleitung/]);
+    await kasseOffen(page);
     await addEntry(page, "Material vergessen", 3);
     await expect.poll(async () => (await cat(page)).map((c) => c.reason)).toEqual(["Material vergessen"]);
+    await teams(page);
+    await expect(page.locator("main .card > h3")).toHaveText([/Spieler$/, /Spieler$/, /^Trainingsleitung/]);
   });
 
   test("Captains wählen aus dem Katalog, pflegen ihn aber nicht", async ({ page }) => {
     await seed(page, [{ reason: "zu spät", amount: 5 }, { reason: "Handy im Training", amount: 10 }]);
     await login(page);
-    await page.click("nav [data-tab=team]"); await teamsOffen(page);
+    await kasseOffen(page);
     await expect(katalog(page)).toContainText("Handy im Training"); // nur lesen
     await expect(katalog(page).locator("[data-catedit], [data-catdel], #catf")).toHaveCount(0);
     // Server: Captain darf den Katalog nicht ändern
     const r = await page.evaluate(() => sb.from("penalty_catalog").insert({ reason: "x", amount: 1 }));
     expect(r.error.message).toContain("row-level security");
 
-    await page.click("nav [data-tab=train]");
-    const f = overview(page).locator("form#pen");
+    const f = erfassen(page).locator("form#pen");
     await f.locator("select[name=p]").selectOption("Silvan Frey");
     await f.locator("select[name=k]").selectOption({ label: "Handy im Training · CHF 10.00" });
     await expect(f.locator("input[name=g]")).toHaveValue("Handy im Training");
@@ -92,10 +94,10 @@ test.describe("Strafenkatalog", () => {
     await expect.poll(async () => (await pens(page)).map((p) => [p.player, p.reason, p.amount])).toEqual([["Silvan Frey", "Handy im Training", 10]]);
   });
 
-  test("Spieler ohne Zusatzrolle: kein Katalog im Teams-Tab, nicht änderbar", async ({ page }) => {
+  test("Spieler ohne Zusatzrolle: leerer Katalog wird nicht gezeigt, nicht änderbar", async ({ page }) => {
     await seed(page);
     await login(page, SPIELER);
-    await page.click("nav [data-tab=team]"); await teamsOffen(page);
+    await kasseOffen(page);
     await expect(katalog(page)).toHaveCount(0);
     const r = await page.evaluate(() => sb.from("penalty_catalog").insert({ reason: "x", amount: 1 }));
     expect(r.error.message).toContain("row-level security");
@@ -106,7 +108,7 @@ test.describe("Sachstrafen (z. B. Kiste Bier)", () => {
   test("im Katalog erfassen und beim Eintragen auswählen; zählt nicht ins CHF-Total", async ({ page }) => {
     await seed(page, [{ reason: "zu spät", amount: 5 }]);
     await login(page, ADMIN);
-    await page.click("nav [data-tab=team]"); await teamsOffen(page);
+    await kasseOffen(page);
     const f = katalog(page).locator("form#catf");
     await f.locator("input[name=g]").fill("Shutout vom Goali (Hauptmatch)");
     await f.locator("input[name=i]").fill("Kiste Bier");
@@ -114,14 +116,13 @@ test.describe("Sachstrafen (z. B. Kiste Bier)", () => {
     await expect(katalog(page).locator(".catr", { hasText: "Shutout" })).toContainText("Kiste Bier");
     expect((await cat(page)).find((c) => c.item)).toMatchObject({ reason: "Shutout vom Goali (Hauptmatch)", amount: 0, item: "Kiste Bier" });
 
-    await page.click("nav [data-tab=train]");
-    const p = overview(page).locator("form#pen");
+    const p = erfassen(page).locator("form#pen");
     await p.locator("select[name=p]").selectOption("Tobias Keller");
     await p.locator("select[name=k]").selectOption({ label: "Shutout vom Goali (Hauptmatch) · Kiste Bier" });
     await expect(p.locator(".pitem")).toHaveText("Kiste Bier");
     await p.locator("button.add").click();
     await expect.poll(async () => (await pens(page)).map((x) => [x.player, x.reason, x.amount, x.item])).toEqual([["Tobias Keller", "Shutout vom Goali (Hauptmatch)", 0, "Kiste Bier"]]);
-    await expect(overview(page).locator(".pnr")).toContainText("Kiste Bier");
+    await expect(page.locator(".card", { has: page.locator("h3", { hasText: /^Strafenliste$/ }) }).locator(".pnr")).toContainText("Kiste Bier");
     const board = page.locator(".card", { has: page.locator("h3", { hasText: /^Strafen$/ }) });
     await expect(board).toContainText("Total CHF 0.00 · offen CHF 0.00 + 1× Kiste Bier");
     await expect(board.locator(".row", { hasText: "Tobias Keller" })).toContainText("1× Kiste Bier");
