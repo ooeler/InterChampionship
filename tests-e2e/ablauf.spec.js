@@ -266,7 +266,7 @@ test("Strafenkasse: Spieler und Captains sehen kein Kassenbuch, buchen nichts un
   expect(anon.status).not.toBe(200);
   const k = await rest("/rest/v1/cash_entries", { method: "POST", body: { kind: "ein", amount: 50, note: "Startbestand" } });
   expect(k.status).toBe(201);
-  const p = await rest("/rest/v1/penalties", { method: "POST", body: [{ d: "2026-10-21", player: "Tobias Keller", reason: "e2e offen", amount: 5 }, { d: "2026-10-21", player: "Tobias Keller", reason: "e2e bezahlt", amount: 7, paid: true, paid_on: "2026-10-22" }] });
+  const p = await rest("/rest/v1/penalties", { method: "POST", body: [{ d: "2026-10-21", player: "Tobias Keller", reason: "e2e offen", amount: 5, paid: false, paid_on: null }, { d: "2026-10-21", player: "Tobias Keller", reason: "e2e bezahlt", amount: 7, paid: true, paid_on: "2026-10-22" }] });
   expect(p.status).toBe(201);
   const [offen, bezahlt] = p.data.map((x) => x.id);
   const versuche = () => player.evaluate(async ([offen, bezahlt]) => ({
