@@ -31,7 +31,7 @@ var GOTR=/^#trainings$/.test(location.hash),GOSP=(location.hash.match(/^#spielta
 // Link #spieltag=<Monat> (z. B. aus der WhatsApp-Nachricht zur Skorerliste): nach dem Login direkt dieser Spieltag
 function spGo(){cur=SPGO;ot=nxt(S.m[cur]);render();var sk=document.querySelector(".skban")||document.querySelector("#app .score");if(sk)sk.scrollIntoView({block:"start"})}
 // Kommt der Ligastand erst nach dem Login, setzt goNow() den Monat zurück – dann den Link-Monat erneut wählen
-function goTr(){if(GOSP!=null){SPGO=+GOSP;GOSP=null;history.replaceState(null,"",location.pathname);tab="spiel";SPED=-1;spGo();return}if(!GOTR)return;GOTR=false;history.replaceState(null,"",location.pathname);tab="train";ACC.mytr=true;render();var h=document.querySelector("h3[data-acc=mytr]");if(h)h.scrollIntoView({block:"start"})}
+function goTr(){if(GOSP!=null){SPGO=+GOSP;GOSP=null;history.replaceState(null,"",location.pathname);tab="spiel";SPED=-1;spGo();return}if(!GOTR)return;GOTR=false;history.replaceState(null,"",location.pathname);tab="train";ACC.mytr=true;render();var h=document.querySelector("h3[data-acc=mytr]");if(!h){ACC.tov=true;render();h=document.querySelector("h3[data-acc=tov]")}if(h)h.scrollIntoView({block:"start"})}
 // UID: zuletzt gestartete Person. Kommt ohne Neuladen eine andere dran (z. B. Sitzung abgelaufen, dann neu angemeldet), zuerst alles der vorherigen verwerfen
 var UID=null;
 function start(){if(me&&me.id!=UID){resetUser();UID=me.id}PUB=false;SPGO=null;hideSplash();var a=document.getElementById("auth");a.hidden=true;a.innerHTML="";document.body.classList.remove("lo");load();if(!BASE)try{localStorage.removeItem("ic_dirty")}catch(e){}goNow();render();

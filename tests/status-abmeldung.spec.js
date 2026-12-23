@@ -1,4 +1,4 @@
-const { test, expect, login, teamsOffen, ruhig, erwarteDialog, naechsterDialog } = require("./fixtures");
+const { test, expect, login, trainingOffen, teamsOffen, ruhig, erwarteDialog, naechsterDialog } = require("./fixtures");
 
 const SPIELER = { email: "spieler@flyingpenguins.test", password: "spieler123" };
 const ADMIN = { email: "admin@flyingpenguins.test", password: "admin123" };
@@ -18,7 +18,7 @@ async function seed(page, player = "Silvan Frey") {
 }
 async function open(page, user = SPIELER) {
   await login(page, user);
-  await page.click("nav [data-tab=train]");
+  await trainingOffen(page);
 }
 const choose = async (page, s) => {
   await first(page).locator("[data-abw]").click();

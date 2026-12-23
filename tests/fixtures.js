@@ -89,6 +89,13 @@ async function teamsOffen(page) {
   await page.evaluate(() => { ["gen", "term", "tm0", "tm1", "cat", "inv", "na"].forEach((k) => { ACC[k] = true }); render() });
 }
 
+// Reiter Training öffnen: nur „Meine Trainings“ (bzw. ohne Spieler die Übersicht pro Training) startet offen (#204).
+// Für Tests, die in den übrigen Abschnitten arbeiten, alle Abschnitte aufklappen.
+async function trainingOffen(page) {
+  await page.click("nav [data-tab=train]");
+  await page.evaluate(() => { ["mytr", "tov", "duel", "mon", "ntf"].forEach((k) => { ACC[k] = true }); render() });
+}
+
 // Reiter Strafenkasse öffnen; der Strafenkatalog (zugeklappt) wird für Tests, die darin arbeiten, aufgeklappt
 async function kasseOffen(page) {
   await page.click("nav [data-tab=kasse]");
@@ -110,4 +117,4 @@ const test = base.test.extend({
   },
 });
 
-module.exports = { test, expect: base.expect, setup, login, openLogin, USER, teamsOffen, kasseOffen, saisonAnlegen, erwarteDialog, naechsterDialog, ruhig };
+module.exports = { test, expect: base.expect, setup, login, openLogin, USER, teamsOffen, trainingOffen, kasseOffen, saisonAnlegen, erwarteDialog, naechsterDialog, ruhig };

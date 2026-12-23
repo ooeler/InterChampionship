@@ -1,4 +1,4 @@
-const { test, expect, login, teamsOffen, erwarteDialog } = require("./fixtures");
+const { test, expect, login, trainingOffen, teamsOffen, erwarteDialog } = require("./fixtures");
 
 const SPIELER = { email: "spieler@flyingpenguins.test", password: "spieler123" };
 const db = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("__mock_db")).data);
@@ -32,7 +32,7 @@ test.describe("Torhüter", () => {
   test("Torhüter sind in der Übersicht pro Training gekennzeichnet und gezählt", async ({ page }) => {
     await seed(page, `d.t[1].gk = ["Tobias Keller"]; d.t[0].gk = ["Othmar Oeler"]; d.m[2].tr[1].ab = ["Othmar Oeler"];`);
     await login(page);
-    await page.click("nav [data-tab=train]");
+    await trainingOffen(page);
     const ov = overview(page);
     await expect(ov.locator(".pb", { hasText: "Tobias Keller" })).toContainText("🧤");
     await expect(ov.locator(".sk", { hasText: "SpVgg Nieder" }).first()).toContainText("8 angemeldet (🧤 1)");
@@ -58,7 +58,7 @@ test.describe("Gastspieler pro Training", () => {
   test("Gast erfassen (auch als Torhüter), zählt im Total, wieder entfernen", async ({ page }) => {
     await seed(page);
     await login(page, SPIELER); // auch Spieler dürfen Gäste erfassen
-    await page.click("nav [data-tab=train]");
+    await trainingOffen(page);
     const ov = overview(page);
     const f = ov.locator("form#tgs");
     await f.locator("input[name=n]").fill("Gast Goalie");
@@ -76,7 +76,7 @@ test.describe("Gastspieler pro Training", () => {
   test("Gäste gehören zum gewählten Training", async ({ page }) => {
     await seed(page, `d.m[2].tr[2].gs = [{ n: "Match Gast", gk: false }];`);
     await login(page);
-    await page.click("nav [data-tab=train]");
+    await trainingOffen(page);
     const ov = overview(page);
     await expect(ov).not.toContainText("Match Gast");
     await ov.locator(".tch [data-tgo='2,2']").click();

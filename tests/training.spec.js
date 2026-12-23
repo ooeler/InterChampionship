@@ -1,4 +1,4 @@
-const { test, expect, login, teamsOffen, naechsterDialog, erwarteDialog, ruhig } = require("./fixtures");
+const { test, expect, login, trainingOffen, teamsOffen, naechsterDialog, erwarteDialog, ruhig } = require("./fixtures");
 
 const SPIELER = { email: "spieler@flyingpenguins.test", password: "spieler123" };
 const db = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("__mock_db")).data);
@@ -16,7 +16,7 @@ async function seed(page, { player = "Silvan Frey", patch = "" } = {}) {
 }
 async function openTraining(page, user) {
   await login(page, user);
-  await page.click("nav [data-tab=train]");
+  await trainingOffen(page);
 }
 const mine = (page) => page.locator(".card", { has: page.locator("h3", { hasText: "Meine Trainings" }) });
 const overview = (page) => page.locator(".card", { has: page.locator("h3", { hasText: "Übersicht pro Training" }) });
@@ -30,7 +30,7 @@ test.describe("Training-Tab", () => {
     await page.click("nav [data-tab=spiel]");
     await expect(page.locator("main")).not.toContainText("Übersicht pro Training");
     await expect(page.locator("main")).not.toContainText("Meine Trainings");
-    await page.click("nav [data-tab=train]");
+    await trainingOffen(page);
     await expect(overview(page)).toBeVisible();
     await expect(page.locator("main")).toContainText("Monatsübersicht");
   });
@@ -142,7 +142,7 @@ test.describe("Training-Tab", () => {
 
     await page.clock.setFixedTime(new Date("2026-10-28T19:00:00"));
     await page.reload();
-    await page.click("nav [data-tab=train]");
+    await trainingOffen(page);
     const before = await page.evaluate(() => an(S.m[2], "Tobias Keller"));
     await overview(page).locator("[data-allc='0']").click();
     expect(await page.evaluate(() => S.m[2].tr[1].p.every((p) => S.t[0].p.includes(p)))).toBe(true); // nur dieses Team
@@ -200,7 +200,7 @@ test.describe("Training-Tab", () => {
     await box.check();
     await expect.poll(async () => (await log(page)).some((l) => l.fn == "set_notify" && l.args.on_changes === true)).toBe(true);
     await page.reload();
-    await page.click("nav [data-tab=train]");
+    await trainingOffen(page);
     await expect(page.locator("input[data-ntf]")).toBeChecked();
   });
 
@@ -377,7 +377,7 @@ test.describe("Meine Trainings auf dem Handy", () => {
   test("Hinweis und Übernehmen stehen auf einer eigenen Zeile", async ({ page, isMobile }) => {
     await seed(page, { patch: "d.m.forEach((m) => m.tr.slice(0, -1).forEach((x) => { if (x.d > '2026-10-27') x.lead = 'Jemand Anderes' }))" });
     await login(page, SPIELER);
-    await page.click("nav [data-tab=train]");
+    await trainingOffen(page);
     const z = page.locator(".row.tm", { has: page.locator("[data-leadme]") }).filter({ hasText: "Übernehmen" }).first();
     const box = (l) => l.boundingBox();
     const [d, i, b, s] = [await box(z.locator(".td")), await box(z.locator(".ti")), await box(z.locator("[data-leadme]")), await box(z.locator("[data-abw]"))];

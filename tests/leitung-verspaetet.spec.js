@@ -2,7 +2,7 @@
 // und „Verspätet“ bis 30 Minuten vor Beginn, am Trainingstag mit Push an Trainingsleitung und Spielleitung.
 const fs = require("fs");
 const path = require("path");
-const { test, expect, login, teamsOffen, ruhig, erwarteDialog, naechsterDialog } = require("./fixtures");
+const { test, expect, login, trainingOffen, teamsOffen, ruhig, erwarteDialog, naechsterDialog } = require("./fixtures");
 
 const SPIELER = { email: "spieler@flyingpenguins.test", password: "spieler123" };
 const CAPTAIN = { email: "captain@flyingpenguins.test", password: "geheim123" };
@@ -27,7 +27,7 @@ async function seed(page, { player = "Silvan Frey", patch = "" } = {}) {
 }
 async function open(page, user) {
   await login(page, user);
-  await page.click("nav [data-tab=train]");
+  await trainingOffen(page);
 }
 // Speichert direkt über den Client (wie ein manipulierter Client): Leitung am 28.10. (m[2].tr[1]) und am 21.10. (m[2].tr[0])
 const sendLeads = (page, a, b) => page.evaluate(async ([a, b]) => {

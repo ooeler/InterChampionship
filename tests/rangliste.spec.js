@@ -1,4 +1,4 @@
-const { test, expect, login, ruhig } = require("./fixtures");
+const { test, expect, login, trainingOffen, ruhig } = require("./fixtures");
 
 const board = (page, title) => page.locator(".card", { has: page.locator("h3", { hasText: new RegExp("^" + title + "$") }) });
 
@@ -100,7 +100,7 @@ test.describe("100% Anwesenheit", () => {
     await page.clock.setFixedTime(new Date("2026-11-05T10:00:00"));
     await seed(page, full);
     await login(page);
-    await page.click("nav [data-tab=train]");
+    await trainingOffen(page);
     const card = page.locator(".card", { hasText: "Monatsübersicht" });
     await card.locator("[data-tmon='2']").click();
     await expect(card.locator("tr", { hasText: "Othmar Oeler" }).locator(".fm")).toHaveText("💯🎉");
