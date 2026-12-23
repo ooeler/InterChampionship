@@ -1,6 +1,6 @@
 const fs = require("fs");
 const path = require("path");
-const { test, expect, login, erwarteDialog } = require("./fixtures");
+const { test, expect, login, trainingOffen, erwarteDialog } = require("./fixtures");
 
 const SPIELER = { email: "spieler@flyingpenguins.test", password: "spieler123" };
 const SICHT = /Abmeldung|Knie|Jemand Anderes|Max Gast|Pfeifer/;
@@ -44,7 +44,7 @@ test.describe("Datenschutz", () => {
   test("Mitglieder laden weiter den ganzen Stand, Gründe anderer Spieler bleiben verborgen", async ({ page }) => {
     await seed(page);
     await login(page, SPIELER);
-    await page.click("nav [data-tab=train]");
+    await trainingOffen(page);
     const r = await page.evaluate(async () => ({ lead: S.m[2].tr[0].lead, abs: (await sb.from("absence_reasons").select("d,player,reason").order("d")).data.map((a) => a.reason) }));
     expect(r.lead).toBe("Jemand Anderes");
     expect(r.abs).toEqual(["Eigener Grund"]);
@@ -54,7 +54,7 @@ test.describe("Datenschutz", () => {
   test("Der Grund nennt Empfänger und Löschfrist", async ({ page }) => {
     await seed(page);
     await login(page, SPIELER);
-    await page.click("nav [data-tab=train]");
+    await trainingOffen(page);
     await page.locator("[data-abw]").first().click();
     await page.locator("[data-stt$='|u']").first().click();
     await expect(page.locator("#abf")).toContainText("Er wird 30 Tage nach dem Training gelöscht");
@@ -64,7 +64,7 @@ test.describe("Datenschutz", () => {
     await seed(page);
     await page.evaluate(() => localStorage.setItem("__mock_player", "Andreas Scherrer"));
     await login(page); // Captain
-    await page.click("nav [data-tab=train]");
+    await trainingOffen(page);
     const ov = page.locator(".card", { has: page.locator("h3", { hasText: "Übersicht pro Training" }) });
     await ov.locator("[data-tp='Beat Rentsch']").click();
     await ov.locator("form#abf input[name=g]").fill("Geheimer Arzttermin");
@@ -79,14 +79,14 @@ test.describe("Datenschutz", () => {
     await abmelden();
     await page.evaluate(() => localStorage.setItem("__mock_player", "Silvan Frey"));
     await login(page, SPIELER);
-    await page.click("nav [data-tab=train]");
+    await trainingOffen(page);
     expect(await sicht()).not.toContain("Geheimer Arzttermin");
     await expect(page.locator("main")).not.toContainText("Geheimer Arzttermin");
     // die abgemeldete Person selbst sieht ihn
     await abmelden();
     await page.evaluate(() => localStorage.setItem("__mock_player", "Beat Rentsch"));
     await login(page, SPIELER);
-    await page.click("nav [data-tab=train]");
+    await trainingOffen(page);
     expect(await sicht()).toContain("Geheimer Arzttermin");
   });
 

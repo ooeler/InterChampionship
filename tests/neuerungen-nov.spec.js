@@ -1,4 +1,4 @@
-const { test, expect, login, erwarteDialog } = require("./fixtures");
+const { test, expect, login, trainingOffen, erwarteDialog } = require("./fixtures");
 
 const ADMIN = { email: "admin@flyingpenguins.test", password: "admin123" };
 const SPIELER = { email: "spieler@flyingpenguins.test", password: "spieler123" };
@@ -7,7 +7,7 @@ const card = (page, t) => page.locator(".card", { has: page.locator("h3", { hasT
 test.describe("Neuerungen November", () => {
   test("Team-Duell zeigt die Anwesenheit in Prozent", async ({ page }) => {
     await login(page);
-    await page.click("nav [data-tab=train]");
+    await trainingOffen(page);
     const c = card(page, "Team-Duell");
     await expect(c).toContainText("Anwesenheit");
     await expect(c).not.toContainText("Ø");
@@ -19,7 +19,7 @@ test.describe("Neuerungen November", () => {
 
   test("Monatsübersicht und Übersicht pro Training wechseln gemeinsam", async ({ page }) => {
     await login(page);
-    await page.click("nav [data-tab=train]");
+    await trainingOffen(page);
     const ov = card(page, "Übersicht pro Training"), mo = card(page, "Monatsübersicht");
     await ov.locator("[data-tsm]").first().click();
     const m1 = await ov.locator("[data-tsm].on").getAttribute("data-tsm");

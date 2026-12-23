@@ -1,6 +1,6 @@
 // Spielleitung: Trainings und Match Days bearbeiten, Trainings einem anderen Monat zuteilen (Teams-Reiter)
 // Der Match Day eines Monats ist immer sein spätester Termin.
-const { test, expect, login, teamsOffen, erwarteDialog, naechsterDialog, ruhig } = require("./fixtures");
+const { test, expect, login, trainingOffen, teamsOffen, erwarteDialog, naechsterDialog, ruhig } = require("./fixtures");
 
 const ADMIN = { email: "admin@flyingpenguins.test", password: "admin123" };
 const SPIELER = { email: "spieler@flyingpenguins.test", password: "spieler123" };
@@ -109,7 +109,7 @@ test("Training von Oktober nach November: Daten bleiben, Zählungen wandern mit"
   const after = await page.evaluate(() => ({ an: [an(S.m[1], "Andreas Scherrer"), an(S.m[2], "Andreas Scherrer")], pct: [pct(S.m[1], 0), pct(S.m[2], 0), pct(S.m[2], 1)] }));
   expect(after).toEqual({ an: [6, 2], pct: [63, 50, 56] });
   // Monatsübersicht: November zählt das Training, Oktober nicht mehr
-  await page.click("nav [data-tab=train]");
+  await trainingOffen(page);
   await monat(page).locator("[data-tmon='2']").click();
   await expect(monat(page)).toContainText("4 Trainings, davon 2 vorbei");
   expect((await cells(page, "Andreas Scherrer"))[1]).toBe("2");
@@ -162,7 +162,7 @@ test("Match Day ist immer der späteste Termin: späteres Training zuteilen mach
   await expect.poll(async () => dates(await db(page), 2)).toEqual(["2026-10-21", "2026-11-04", "2026-11-05", "2026-11-11"]);
   expect(L).toEqual([]);
   // Meine Trainings: Abmeldung bleibt
-  await page.click("nav [data-tab=train]");
+  await trainingOffen(page);
   const mine = page.locator(".card", { has: page.locator("h3", { hasText: "Meine Trainings" }) });
   await expect(mine.locator(".row", { hasText: "11.11.2026" })).toContainText("abgemeldet");
 });
@@ -170,7 +170,7 @@ test("Match Day ist immer der späteste Termin: späteres Training zuteilen mach
 test("Training-Tab: Match Day vor ein Training verschieben – Rückfrage, Abbrechen lässt alles unverändert", async ({ page }) => {
   await seed(page, { patch: "d.m[3].res = [2, 1];" });
   await login(page, ADMIN);
-  await page.click("nav [data-tab=train]");
+  await trainingOffen(page);
   await overview(page).locator("[data-tsm='3']").click();
   await overview(page).locator(".tch [data-tgo='3,3']").click();
   await expect(overview(page).locator("[data-tdt]")).toHaveValue("2026-12-02");

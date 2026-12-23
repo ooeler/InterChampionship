@@ -1,4 +1,4 @@
-const { test, expect, login, teamsOffen, naechsterDialog, ruhig, erwarteDialog } = require("./fixtures");
+const { test, expect, login, trainingOffen, teamsOffen, naechsterDialog, ruhig, erwarteDialog } = require("./fixtures");
 
 const SPIELER = { email: "spieler@flyingpenguins.test", password: "spieler123" };
 const ADMIN = { email: "admin@flyingpenguins.test", password: "admin123" };
@@ -348,7 +348,7 @@ test.describe("Push-Nachrichten", () => {
       localStorage.setItem("__mock_vapid", "BElw0d9Vj8C0eJQ0b1n5S8rS9QH0iZ3n2B4kq9pKX7pZ6Y0iN3QnB9uU1c8m2Wl8hYqK7vQyR8hC3f5a4Tz6x1A");
     });
     await login(page);
-    await page.click("nav [data-tab=train]"); // alle Benachrichtigungen im Training-Tab
+    await trainingOffen(page); // alle Benachrichtigungen im Training-Tab
     const card = page.locator(".card", { has: page.locator("h3", { hasText: "Benachrichtigungen" }) });
     await expect(card).toBeVisible();
     await card.locator("[data-push]").click();
@@ -385,7 +385,7 @@ test.describe("Push-Nachrichten", () => {
     test.skip(browserName !== "webkit", "nur iPhone-Profil");
     await page.addInitScript(() => localStorage.setItem("__mock_vapid", "x"));
     await login(page);
-    await page.click("nav [data-tab=train]");
+    await trainingOffen(page);
     await expect(page.locator(".card", { hasText: "Benachrichtigungen" })).toContainText("Zum Home-Bildschirm");
   });
 });
