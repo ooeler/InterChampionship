@@ -103,7 +103,7 @@ jobs:
         id: app
         if: steps.bauen.outputs.push != '' && steps.app_konfig.outputs.app == 'ja'
         continue-on-error: true # kein Token → GITHUB_TOKEN wie ohne App
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
         with:
           client-id: ${{ secrets.KOMPONENTEN_APP_CLIENT_ID }}
           private-key: ${{ secrets.KOMPONENTEN_APP_KEY }}
@@ -164,7 +164,7 @@ jobs:
         id: app
         if: steps.app_konfig.outputs.app == 'ja'
         continue-on-error: true # kein Token → GITHUB_TOKEN wie ohne App
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
         with:
           client-id: ${{ secrets.KOMPONENTEN_APP_CLIENT_ID }}
           private-key: ${{ secrets.KOMPONENTEN_APP_KEY }}
